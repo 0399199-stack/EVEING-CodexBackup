@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>CodexVault</AssemblyName>
+    <RootNamespace>CodexVault</RootNamespace>
+    <Product>Codex 备份助手</Product>
+    <AssemblyTitle>Codex 备份助手</AssemblyTitle>
+    <Company>EVEING</Company>
+    <Authors>EVEING</Authors>
+    <Copyright>© 2026 EVEING</Copyright>
+    <Description>Codex 备份与迁移 · 0399199@gmail.com</Description>
+    <Version>1.1.1</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="Exists('App.ico')">App.ico</ApplicationIcon>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\*.png"/>
+    <PackageReference Include="ZstdSharp.Port" Version="0.9.1"/>
+    <EmbeddedResource Include="..\third-party\restic-0.20.0-win64.zip" LogicalName="restic.zip"/>
+    <Using Include="System.IO"/>
+  </ItemGroup>
+  <PropertyGroup Condition="'$(VerifyUI)'=='true'">
+    <DefineConstants>$(DefineConstants);VERIFY_UI</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(VerifyUI)'=='true'">
+    <Compile Include="../qa/SmokeUi.cs"/>
+  </ItemGroup>
+</Project>

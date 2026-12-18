@@ -1,0 +1,13 @@
+using CodexVault;
+string root=Path.GetFullPath(args[0]);
+if(Directory.Exists(root))throw new Exception("Use a fresh folder");
+string profile=Path.Combine(root,"user"),home=Path.Combine(profile,".codex");
+Directory.CreateDirectory(Path.Combine(home,"sessions"));
+File.WriteAllText(Path.Combine(home,"sessions","rollout-2024-01-01-"+Guid.NewGuid()+".jsonl"),"{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"我喜欢中文沟通，先预览\"}]}}\n");
+File.WriteAllText(Path.Combine(home,"AGENTS.md"),"请先确认预览");
+var v=new Vault(Path.Combine(root,"legacy"));
+var result=await new Backup(v,new(profile,home)).Create([],new Progress<Step>(),default);
+v.ExportKey(Path.Combine(root,"test-key.txt"));
+var saved=Path.Combine(root,"legacy","设备解锁");
+Directory.Move(saved,Path.Combine(root,"old-device"));
+Console.WriteLine("Legacy "+result.Info.ChatTexts);

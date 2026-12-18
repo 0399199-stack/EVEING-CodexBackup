@@ -1,0 +1,48 @@
+﻿Codex Backup Assistant 1.1.1    |    Windows x64
+© 2026 EVEING    0399199@gmail.com
+
+Start here
+
+Extract the whole ZIP, then run Codex备份助手.exe as your usual Windows user. No installer or separate .NET runtime is needed. On the first screen, dismiss the guide and click 简体中文 at the upper right to switch to English. You can also choose English under 设置 (Settings). Use F1 or Settings to open the guide again. This independent utility is unsigned.
+
+Back up this PC
+
+1. Review the local inventory. The app checks a manually selected folder, CODEX_HOME and the current user's .codex folder. It also looks in .agents\skills for personal skills. If something is missing, use Change source and select your own Codex data folder. Check which source is active when multiple folders exist. Records from different sign-ins may share one Windows profile.
+2. Pick a writable local backup folder. An E drive is optional. Prefer a separate physical disk. If you have a version 1.0 archive, open the original folder containing Vault to continue its history.
+3. Projects are listed by path until you select their files. Select all available projects or filter by name or path. Bulk operations apply to the current results. Use Skipped to inspect unavailable folders. Review nested selections, size and remaining space, then confirm. Common credential files, .git, node_modules, links, offline files and known backup or key folders are skipped. Keep separate copies of repository history and other excluded items.
+4. Select Create my backup. Save the recovery key outside the archive and store it separately. Losing both the key and access to your original Windows profile can lock you out permanently.
+5. Run future backups against the same archive for incremental storage. In Restore & Migrate, run Verify archive before moving to another computer. Check any warnings about skipped sources. Verification covers stored data, not missing files.
+
+Find your recovery key
+
+Use Recovery Key in the sidebar or on the overview, even before selecting an archive. Use Open backup to return to an existing archive. You can also select the folder containing Vault. If it is unlocked on this PC, save another copy of the same key using a new filename. No key is reset. Keep it on a separate safe device. The app remembers the last folder used for that archive, never the key text in preferences. A possible key folder is a directory hint only. Confirm you still have the correct key file.
+
+Archive health
+
+Open Settings and turn on Verify after every new backup to reread the entire archive each time a new version is saved, including a memory-only version. This is off by default. Basic checks still run. Full reads of large archives may take time. Canceling an automatic read keeps the version already saved.
+Use Verify archive on Overview or Restore & Migrate at any time. Healthy requires a complete read covering the current versions and unchanged file metadata. New versions, cancellation or interrupted reads require a new check. A missing or locked drive prevents assessment. If the engine detects pack or index issues, keep the originals and other copies, check your storage and verify again. No automatic repair is performed.
+Report shows dated results, elapsed time, versions and data packs listed by the engine, errors, affected packs and suggested steps. Unavailable counts are not estimated. Affected pack counts are not counts of missing chats. Reports are local to the Windows profile and archive location. They exclude raw messages, paths and keys. Recheck on a new device or after moving the archive.
+
+Move to a new PC
+
+Bring the complete backup folder and your recovery key separately. Open the archive on the new PC, unlock it, verify it, and select a version. Full restore extracts a separate readable copy. Check chats, memory and separately selected project files. Import is limited to a clean default profile with no existing Codex or personal skills folder. Close Codex, terminals and editor integrations first. Only import a trusted copy. Sign in again and reopen projects where needed. Keep your old files until everything works on the new PC.
+
+Switch Codex account
+
+Open AI Memory. Create a local preview or select an archived version. Open Account handoff and review the entire text. Remove private details before copying. Paste the full reviewed note into a new Codex conversation using your new account and ask it to summarize your habits. The assistant provides context for that chat. It does not merge accounts, transfer cloud history or guarantee persistent memory. The original material and Chinese Markdown documents stay in their original language.
+
+Local preview works even with the original backup drive disconnected. Save edited previews to an encrypted archive or export the pages you want to keep. A memory-only version omits raw chats, images and project files. Exports are readable without a key. Store them privately.
+
+Skills
+
+Review personal, project and managed skills. Install only trusted skills from a local folder, ZIP, public GitHub repository or a full backup containing skills. The GitHub option connects only after you request a download. Check the destination, name, files and scripts before confirming. The installer does not run scripts or overwrite conflicting skills. Check availability inside Codex after installation. A skill may execute instructions or scripts when used later.
+
+Export skills without a backup
+
+In Skills, select a personal or project skill, then Export skills. The current skill is preselected. Use Choose skills to select more or all. Built-in, managed and invalid skills are unavailable for export. Export identical names separately.
+Check Included, Skipped and Check before choosing Save ZIP. Common credential files, private folders, caches and nested skills are excluded. Likely key material stops export. Review paths, addresses, examples and binary content manually. Automated checks can miss sensitive content. Only share files you are allowed to distribute. ZIP files are unencrypted and limited to 128 MiB compressed and 256 MiB expanded. The assistant does not run scripts during export.
+On the recipient's PC, open Skills → Install skill → ZIP file and choose the skill ZIP directly. For a package with several skills, choose and review one at a time. A backup archive or recovery key is not needed.
+
+Privacy
+
+The app retrieves local data and never uploads your backups. Files or chat messages may still contain private text. Inspect anything you choose to share. To share the app, send the original distribution ZIP. Keep recovery keys, memory exports, archives and preferences private. Per-user settings are stored in %LOCALAPPDATA%\EVEING\CodexBackup\preferences.json.

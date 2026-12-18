@@ -1,0 +1,42 @@
+﻿EVEING    Codex 备份助手 1.1.1
+© 2026 EVEING    0399199@gmail.com
+
+本包是开发源码，供维护者使用。面向朋友的独立分享版仅包含程序和说明。
+环境为 Windows x64、.NET 10 SDK，首次还原需要 NuGet 中的 ZstdSharp.Port 0.9.1 和 .NET Windows Desktop 运行时包。
+源码包内带有已锁定版本的 restic Windows x64 引擎压缩包。许可及上游来源见「第三方许可.txt」。
+日常构建不需要本人备份库或恢复钥匙，不要把任何私人资料放进分发包。
+
+在解压后的目录使用 PowerShell 执行以下命令。
+
+dotnet publish src/CodexVault.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:VerifyUI=false -p:IncludeSourceRevisionInInformationalVersion=false -o dist/publish
+
+发布物为 dist\publish\CodexVault.exe。可复制并命名为 Codex备份助手.exe，然后与“说明”中的三份指南和第三方许可单独打包。
+
+测试
+
+dotnet run --project qa -c Release
+dotnet run --project qa -c Release -- extra
+dotnet run --project qa -c Release -- verify
+
+以上三组只在工作目录构造测试数据。第二组临时限制并恢复一个示例目录的读取权限，使用 NTFS 本地磁盘。
+第三组构造隔离备份库，验证整库回读、历史记录、断开和损坏。仅修改这次新建的临时测试文件。
+可选的联网冒烟测试仅下载公开 GitHub 示例技能并检查元数据，不安装。
+
+dotnet run --project qa -c Release -- net
+
+旧版兼容测试可使用此前 1.0.0 源码包，在与本源码目录同级的 source-v1 下解压出 src 目录。
+先用以下命令创建新的合成测试库，再由 1.1.1 验证恢复并向该测试库追加备份。严禁传入实际使用的库。
+
+dotnet run --project audit/legacy -c Release -- work/legacy-example
+dotnet run --project qa -c Release -- verify-v1 work/legacy-example
+
+原生窗口自动测试使用独立的构建开关。使用一个新的空测试目录，测试结果写入该目录内的 ui.log 和 PNG。
+请勿向用户分发测试程序。
+
+dotnet build src -c Release -r win-x64 --self-contained true -p:VerifyUI=true -o work/test-app
+$run = (New-Item -ItemType Directory -Path ("work\ui-" + [guid]::NewGuid().ToString('N'))).FullName
+$p = Start-Process -FilePath ".\work\test-app\CodexVault.exe" -ArgumentList ('"' + $run + '"') -WindowStyle Hidden -PassThru -Wait
+Get-Content -LiteralPath (Join-Path $run 'ui.log')
+$p.ExitCode
+
+界面方向见 PRODUCT.md 和 DESIGN.md。Windows 用户、工程和聊天数据由测试构造。Skills 测试会从虚构目录导出 ZIP，再装回隔离目录。

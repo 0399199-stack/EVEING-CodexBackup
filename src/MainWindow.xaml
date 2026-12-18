@@ -1,0 +1,50 @@
+<Window x:Class="CodexVault.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  Icon="{StaticResource Brand}" Title="Codex 备份助手" Width="1100" Height="760" MinWidth="842" MinHeight="568" WindowStartupLocation="CenterScreen"
+  FontFamily="{StaticResource BodyFont}" FontSize="15" Foreground="{StaticResource Ink}" Background="White"
+  SnapsToDevicePixels="True" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Auto"
+  PreviewKeyDown="OnKey" Closing="Window_Closing">
+ <Grid x:Name="Root" Background="White">
+  <Grid x:Name="Frame">
+   <Grid.ColumnDefinitions><ColumnDefinition x:Name="RailWidth" Width="229"/><ColumnDefinition/></Grid.ColumnDefinitions>
+   <Border BorderBrush="#E6EDF7" BorderThickness="0,0,1,0">
+    <Border.Background><SolidColorBrush Color="#F4F7FC"/></Border.Background>
+    <DockPanel x:Name="Navigation" Margin="13,0">
+      <StackPanel x:Name="Utilities" DockPanel.Dock="Bottom"/>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="Sidebar"/></ScrollViewer>
+    </DockPanel>
+   </Border>
+   <Grid Grid.Column="1">
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid x:Name="Pages" Margin="34,27,34,24">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <ContentControl x:Name="Heading" HorizontalContentAlignment="Stretch" Margin="0,0,0,17"/>
+      <ContentControl x:Name="Body" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+    </Grid>
+    <Border x:Name="Foot" Grid.Row="1" Visibility="Collapsed" Background="#F0F6FF" BorderBrush="#D9E6F7" BorderThickness="0,1,0,0" Padding="22,12">
+      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+        <TextBlock x:Name="FootTitle" FontSize="15" FontWeight="Medium" TextWrapping="Wrap"/>
+        <TextBlock x:Name="FootDetail" FontSize="13.5" Margin="0,4,0,0" Foreground="{StaticResource Mute}" TextWrapping="Wrap" MaxHeight="86"/>
+        <ProgressBar x:Name="Bar" Margin="0,8,0,0" Foreground="{StaticResource Blue}" BorderThickness="0" Height="4" Minimum="0" Maximum="1"/>
+       </StackPanel>
+       <StackPanel Grid.Column="1" Orientation="Horizontal"><Button x:Name="FootAction" Style="{StaticResource Link}" Click="FootClick"/><Button x:Name="Dismiss" Style="{StaticResource Link}" Click="DismissClick"><Path Style="{StaticResource LineIcon}" Data="{StaticResource CloseIcon}" Width="14" Height="14" Stroke="{StaticResource Mute}"/></Button></StackPanel>
+      </Grid>
+    </Border>
+   </Grid>
+  </Grid>
+  <Grid x:Name="Veil" Background="#59324662" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+    <Grid x:Name="Dialog" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="22">
+      <Border Background="White" CornerRadius="18">
+      <Border.Effect><DropShadowEffect ShadowDepth="11" Direction="270" Color="#1D3D65" Opacity=".22" BlurRadius="36"/></Border.Effect>
+      </Border>
+      <DockPanel Margin="28,23,28,21">
+       <ContentControl x:Name="DialogHeading" DockPanel.Dock="Top" HorizontalContentAlignment="Stretch" Margin="0,0,0,15"/>
+       <ContentControl x:Name="DialogButtons" DockPanel.Dock="Bottom" HorizontalContentAlignment="Stretch" Margin="0,16,0,0"/>
+       <ScrollViewer x:Name="DialogScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+         <ContentControl x:Name="DialogBody" HorizontalContentAlignment="Stretch"/>
+       </ScrollViewer>
+      </DockPanel>
+    </Grid>
+  </Grid>
+ </Grid>
+</Window>

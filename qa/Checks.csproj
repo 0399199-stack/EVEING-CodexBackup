@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="CodexVault.L" Static="true" />
+    <Compile Remove="SmokeUi.cs"/>
+    <Compile Include="../src/Projects.cs;../src/Settings.cs;../src/Verification.cs;../src/Skills.cs;../src/SkillShare.cs;../src/Localize.cs" />
+    <Compile Include="../src/Restic.cs;../src/Portable.cs;../src/Database.cs;../src/Backup.cs;../src/MemoryBook.cs;../src/Restore.cs" />
+    <EmbeddedResource Include="..\third-party\restic-0.20.0-win64.zip" LogicalName="restic.zip"/>
+    <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
+  </ItemGroup>
+</Project>
