@@ -13,6 +13,8 @@ public sealed class ArchiveInfo
     public string[] Excluded {get;set;}=[];
     public int Records {get;set;}
     public int Compressed {get;set;}
+    public int? ProjectFiles {get;set;}
+    public int? CustomSkills {get;set;}
     public int MemoryFiles {get;set;}
     public int ChatTexts {get;set;}
     public int Messages {get;set;}
@@ -31,7 +33,9 @@ public class Inventory
     public List<FileInfo> Images {get;}=[];
     public List<FileInfo> Databases {get;}=[];
     public List<(FileInfo File,string Relative)> Small {get;}=[];
-    public int MemoryCount=>Small.Count(s=>s.Relative.StartsWith(@".codex\memories",StringComparison.OrdinalIgnoreCase)&&s.File.Extension==".md");
+    public int MemoryCount=>Small.Count(s=>s.Relative.StartsWith(@".codex\memories",StringComparison.OrdinalIgnoreCase)&&s.File.Extension.Equals(".md",StringComparison.OrdinalIgnoreCase));
+    // Older manifests counted only lower-case extensions. Their files were still archived.
+    public bool MemoryMatches(int count)=>MemoryCount==count||Small.Count(s=>s.Relative.StartsWith(@".codex\memories",StringComparison.OrdinalIgnoreCase)&&s.File.Extension==".md")==count;
     public long ImageSize=>Images.Sum(f=>f.Length);
     public long SessionSize=>Sessions.Sum(f=>f.Length);
     public long DbSize=>Databases.Sum(f=>f.Length);
@@ -45,7 +49,7 @@ public class Inventory
         !x.Relative.Contains(@"\.system\",StringComparison.OrdinalIgnoreCase)&&!x.Relative.Contains(@"\references\",StringComparison.OrdinalIgnoreCase));
     static readonly Regex DbNames=new(@"^(\.codex-global-state|(?:state|thread_history|memories(?:_v2)?|goals|turn_metadata)_\d+)\.sqlite$",RegexOptions.IgnoreCase);
     static readonly Regex BlockFile=new(@"^(\.env(?:\..*)?|auth\.json.*|\.?(?:auth|credentials?|secrets?|(?:access[-_])?tokens?|client[-_]secret(?:_[^.]*)?|cookies?|passwords?|service[-_]account)(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(?:rsa|ed25519|dsa|ecdsa).*|.*\.(?:pfx|p12|pem|key|kdbx|ppk|jks)|.*恢复钥匙.*\.(?:txt|key))$",RegexOptions.IgnoreCase);
-    static readonly HashSet<string> BlockFolder=new([".sandbox-secrets","__pycache__","node_modules",".ssh",".aws",".gnupg",".azure",".kube",".docker",".secrets",".azure-dev","browser","CodexBackup","设备解锁","Codex恢复钥匙"],StringComparer.OrdinalIgnoreCase);
+    static readonly HashSet<string> BlockFolder=new([".sandbox-secrets","__pycache__","node_modules",".ssh",".aws",".gnupg",".azure",".kube",".docker",".secrets",".azure-dev","browser","CodexBackup",".eveing-skill-history","设备解锁","Codex恢复钥匙"],StringComparer.OrdinalIgnoreCase);
     internal static bool IsSensitive(string name)=>BlockFolder.Contains(name)||BlockFile.IsMatch(name);
     public static IEnumerable<FileInfo> Files(string path,bool extra=false,IReadOnlySet<string>? skip=null)
     {
@@ -153,11 +157,15 @@ public class Backup(Vault vault,Sources source,Settings? options=null)
         File.SetLastWriteTimeUtc(path,f.LastWriteTimeUtc);
     }
     public async Task<Result> Create(string[] extras,IProgress<Step> reporter,CancellationToken ct,
-        bool memoryOnly=false,Dictionary<string,string>? firstNotes=null, Dictionary<string,string>? revisions=null,string? expectedVersion=null,string[]? omitted=null,bool fromPreview=false)
+        bool memoryOnly=false,Dictionary<string,string>? firstNotes=null, Dictionary<string,string>? revisions=null,string? expectedVersion=null,string[]? omitted=null,bool fromPreview=false,Dictionary<string,Decision>? choices=null,AutoPlan? automatic=null)
     {
         if(Destinations.Overlaps(vault.Root,source))throw new IOException("请把备份库与原始数据分开放置。");
         foreach(string path in extras) ValidateExtra(path,vault,source);
         using var guard=vault.Lock();
+        void CheckAuto(){
+            if(automatic!=null&&!automatic.Safe(vault,source,options!))throw new IOException(L.T("自动备份目标或来源已变化。","Automatic source or target changed."));
+        }
+        CheckAuto();
         using var work=new WorkFolder();
         string root=work.Root, stage=Path.Combine(root,Bundle), dbDir=Path.Combine(stage,DataDir);
         reporter.Report(new("检查本机数据","识别会话、记忆和本机资料…",0));
@@ -166,7 +174,8 @@ public class Backup(Vault vault,Sources source,Settings? options=null)
         if(!inv.HasData&&!editing&&extras.Length==0)
             throw new IOException("未发现 Codex 聊天或记忆。请确认在使用 Codex 的 Windows 用户下运行。");
         var info=new ArchiveInfo{CodexHome=source.Home,Profile=source.Profile,Extra=extras.Select(Format.Full).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
-            Excluded=omitted??[],Records=inv.Sessions.Count,Compressed=inv.Sessions.Count(f=>f.Extension==".zst"), MemoryFiles=inv.MemoryCount};
+            Excluded=omitted??[],Records=inv.Sessions.Count,Compressed=inv.Sessions.Count(f=>f.Extension.Equals(".zst",StringComparison.OrdinalIgnoreCase)), MemoryFiles=inv.MemoryCount,CustomSkills=inv.CustomSkills};
+        if(automatic!=null&&inv.Issues.Count>0)throw new IOException(L.T("来源读取不完整。","Source unavailable."));
         info.Notes.AddRange(inv.Issues.Select(path=>"目录未能完整读取 "+path));
         var dbs=memoryOnly?Array.Empty<FileInfo>():inv.Databases.OrderBy(f=>f.Length).ToArray();
         long need=dbs.Sum(f=>f.Length);
@@ -175,9 +184,9 @@ public class Backup(Vault vault,Sources source,Settings? options=null)
         long initial=!vault.Initialized&&!memoryOnly?inv.Total:0;
         Format.RequireSpace(vault.Root,initial+(128L<<20));
         if(memoryOnly&&!editing&&!inv.CanPreview)throw new IOException("缺少可用于整理习惯的对话、规则或记忆文档。");
+        CheckAuto();
         await vault.Ensure(root,ct);
         var versions=await vault.ListAt(root,ct);
-        var previous=versions.FirstOrDefault(v=>!v.Tags.Contains(MindTag) && v.Host==Environment.MachineName);
         if(expectedVersion!=null && versions.FirstOrDefault()?.Id!=expectedVersion)
             throw new IOException("记忆已有更新，请重新打开最新版本再保存。");
         var old=versions.FirstOrDefault();
@@ -190,14 +199,15 @@ public class Backup(Vault vault,Sources source,Settings? options=null)
             reporter.Report(new("保存个人修订","保留历史版本和原有记录。",.18));
             book=before!;
             reused=book.Sources.Count;
-            book.Revise(stage,revisions!);
+            book.Review(stage,choices??[],revisions!);
         }else{
             (book,reused)=Prepare(stage,dbDir,info,inv,dbs,need,before,firstNotes,memoryOnly,ct,reporter);
-            if(fromPreview&&revisions!=null)book.Revise(stage,revisions);
+            if(fromPreview&&revisions!=null)book.Review(stage,choices??[],revisions);
         }
         if(memoryOnly && old!=null && book.ContentId==previousContent)
             return new Result(old,info,reused,true);
-        return await Store(root,book,info,inv,memoryOnly,memoryOnly?old:previous,reused,reporter,ct);
+        CheckAuto();
+        return await Store(root,book,info,inv,memoryOnly,reused,reporter,ct);
     }
     internal static bool ForMemory(FileInfo file,string path)=>path.StartsWith(@".codex\memories",StringComparison.OrdinalIgnoreCase)
         ||file.Name is "AGENTS.md" or "AGENTS.override.md" or "SKILL.md" or "history.jsonl";
@@ -236,7 +246,7 @@ public class Backup(Vault vault,Sources source,Settings? options=null)
         }
         return (book,reused);
     }
-    async Task<Result> Store(string root,MemoryBook book,ArchiveInfo info,Inventory inv,bool memoryOnly,Snapshot? parent,int reused,IProgress<Step> reporter,CancellationToken ct)
+    async Task<Result> Store(string root,MemoryBook book,ArchiveInfo info,Inventory inv,bool memoryOnly,int reused,IProgress<Step> reporter,CancellationToken ct)
     {
         string list=Path.Combine(root,"input.txt");
         var entries=new List<string>();
@@ -244,6 +254,7 @@ public class Backup(Vault vault,Sources source,Settings? options=null)
         else{
             entries.Add(Bundle);
             entries.AddRange(inv.Sessions.Concat(inv.Images).Select(f=>f.FullName));
+            int projectIndex=entries.Count;
             var skip=info.Excluded.ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach(var dir in info.Extra)
             {
@@ -256,12 +267,14 @@ public class Backup(Vault vault,Sources source,Settings? options=null)
                 if(!Directory.Exists(dir))throw new IOException("备份时工程目录已断开 "+dir);
                 if(count==entries.Count)info.Notes.Add("工程目录没有可备份文件 "+dir);
             }
+            info.ProjectFiles=entries.Skip(projectIndex).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             File.WriteAllText(Path.Combine(root,Bundle,ArchiveFile),JsonSerializer.Serialize(info,JsonOptions));
         }
         File.WriteAllLines(list,entries.Distinct(StringComparer.OrdinalIgnoreCase),new UTF8Encoding(false));
         reporter.Report(new("加密增量备份","查找可复用的数据块…",.35));
         List<string> args=["backup","--files-from-verbatim",list,"--group-by","host","--tag","creating-"+Guid.NewGuid().ToString("N")];
-        if(parent!=null)args.AddRange(["--parent",parent.Id]);else args.Add("--force");
+        // Windows can preserve size and mtime across edits. Always read the bytes, still deduplicate chunks.
+        args.Add("--force");
         string id="";
         await vault.Run(root,args.ToArray(),ct,j=>{
             if(j.Text("message_type")=="summary")id=j.Text("snapshot_id");
@@ -273,7 +286,7 @@ public class Backup(Vault vault,Sources source,Settings? options=null)
         bool ok=false;
         await vault.Run(root,["check"],ct,j=>{ if(j.Text("message_type")=="summary")ok=j.TryGetProperty("num_errors",out _)&&j.Long("num_errors")==0;});
         if(!ok)throw new InvalidDataException("备份库检查未通过，本次未标记为可恢复。");
-        string tags=$"{Vault.VersionTag},rec-{info.Records},mem-{info.MemoryFiles},txt-{info.ChatTexts},msg-{info.Messages},proj-{info.Projects},extra-{info.Extra.Length},habit-{book.FactCount}"+(memoryOnly?","+MindTag:"");
+        string tags=$"{Vault.VersionTag},rec-{info.Records},mem-{info.MemoryFiles},txt-{info.ChatTexts},msg-{info.Messages},proj-{info.Projects},extra-{info.Extra.Length},habit-{book.FactCount}"+(memoryOnly?","+MindTag:",chat-index-v2");
         string finished="";
         await vault.Run(root,["tag","--set",tags,id],ct,j=>{if(j.Text("message_type")=="changed")finished=j.Text("new_snapshot_id");});
         var version=(await vault.ListAt(root,ct)).SingleOrDefault(v=>v.Id==finished)??throw new IOException("已写入数据，但未读到新版本，请重新打开检查。");

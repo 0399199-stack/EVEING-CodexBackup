@@ -32,12 +32,13 @@ public partial class MainWindow
         var listHost=new Grid();listHost.Children.Add(list);listHost.Children.Add(empty);
         var size=Txt("",15,"Ink",false,true).Named("SelectedStats");
         var small=Hint("").Margin(t:4);
+        long? draftSize=null;
         var accept=Main(T("确认选择","Confirm selection"),Accept,"ConfirmProjects");
         bool unavailableOnly=false;
         var unavailable=projects.Count(p=>!p.Available);
         var skipped=new Button{Style=StyleOf("Link")}.Named("ShowUnavailable").Margin(l:10);
         skipped.Visibility=unavailable>0?Visibility.Visible:Visibility.Collapsed;
-        var bottom=Box(Pair(Stack(Before(size,skipped.Left()),small).Margin(r:12),accept),"#ECF4FF",16,12).Margin(t:13);
+        var bottom=Box(Pair(Stack(Before(size,skipped.Left()),small).Margin(r:12),accept),"Banner",16,12).Margin(t:13);
         var search=SearchBox(projectQuery,T("搜索工程名称或路径","Search names or paths"),q=>{projectQuery=q;Draw();},"ProjectSearch");
         var selected=Check(T("只看已选","Selected only"),onlySelected,v=>{onlySelected=v;Draw();},"SelectedOnly").Margin(l:16);
         skipped.Click+=(_,_)=>{
@@ -58,6 +59,7 @@ public partial class MainWindow
             Draw();
         }));
         void Accept(){
+            projectBytes=draftSize;sizeUnavailable=false;
             var plan=ProjectPlan.From(projects);
             prefs.Selected=plan.Roots;prefs.Excluded=plan.Excluded;prefs.SelectedFor=sources.Home;
             Save();pending=null;showRestore=false;Navigate(0);
@@ -91,9 +93,10 @@ public partial class MainWindow
             string selectedText=T($"已选 {count} 个工程",$"{CountEn(count,"project")} selected");
             small.Text=unavailableOnly?T("点击「重新定位」可更改路径。","Select Locate to change a path."):
                 T("包含所选目录下的其他文件，跳过常见凭据、缓存和链接。","Includes other files under these folders. Common credentials, caches and links are skipped.");
+            draftSize=null;
             size.Foreground=B("Ink");accept.IsEnabled=count==0;
             try{
-                if(count==0){size.Text=T("仅保存工程路径","Project paths only");return;}
+                if(count==0){size.Text=T("仅保存工程路径","Project paths only");small.Text=Capacity(0);return;}
                 size.Text=selectedText+T("，正在估算大小…"," · Calculating size…");
                 await Task.Delay(150,scan.Token);
                 var sizes=new Dictionary<string,long>(StringComparer.OrdinalIgnoreCase);
@@ -103,9 +106,10 @@ public partial class MainWindow
                 list.Items.Refresh();
                 size.Text=selectedText+"   ·   "+T("约 ","~ ")+Format.Size(estimate.Bytes);
                 if(estimate.Files==0){small.Text=T("所选目录没有符合条件的文件。","No eligible files in these folders.");return;}
-                if(ready&&estimate.Bytes>free&&Latest==null){small.Text=T("空间不足，请选择更大的磁盘或减少工程。","Not enough space. Choose a larger drive or fewer projects.");size.Foreground=B("Amber");return;}
-                if(!ready)small.Text=T("可先保存选择，备份前请连接磁盘。","You can save this selection before connecting the backup drive.");
-                else small.Text+="   "+T("可用 ","Free ")+Format.Size(free);
+                draftSize=estimate.Bytes;
+                if(ready&&inv.Total+estimate.Bytes+(128L<<20)>free&&Latest==null){small.Text=T("空间不足，请选择更大的磁盘或减少工程。","Not enough space. Choose a larger drive or fewer projects.");size.Foreground=B("Amber");return;}
+                size.Text=selectedText+T("   ·   去重后按实际新增量占用磁盘","   ·   Only new data uses space");
+                small.Text=Capacity(estimate.Bytes);
                 accept.IsEnabled=true;
             }catch(OperationCanceledException){}
             catch(Exception ex){

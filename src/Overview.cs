@@ -11,16 +11,46 @@ public partial class MainWindow
     {
         var text=Box(left).Margin(padding,padding-2,0,padding-2);
         text.VerticalAlignment=VerticalAlignment.Center;
-        return Box(image==null?text.Margin(padding,padding-2,padding,padding-2):Pair(text,image),"#EFF5FF",0,13);
+        return Box(image==null?text.Margin(padding,padding-2,padding,padding-2):Pair(text,image),"Banner",0,13);
     }
     UIElement DestinationRow(){
         var path=Txt(vault.Root,15,"Ink").Named("DiskName",vault.Root);path.ToolTip=vault.Root;
-        return Box(Pair(Before(Glyph("Folder").Margin(12,0,13),path.Margin(r:8)),Btn(T("选择文件夹","Choose folder"),ChooseNew,"Btn",null,"ChooseNew")),"#FFFFFF",5,10,"#B5C9E4");
+        return Box(Pair(Before(Glyph("Folder").Margin(12,0,13),path.Margin(r:8)),Btn(T("选择文件夹","Choose folder"),ChooseNew,"Btn",null,"ChooseNew")),"Panel",5,10,"Edge");
+    }
+    long? projectBytes;
+    bool sizeUnavailable;
+    string Capacity(long? bytes){
+        string other=Format.Size(inv.Total),space=ready?Format.Size(free):"—";
+        string extra=bytes.HasValue?Format.Size(bytes.Value):sizeUnavailable?T("待核对","Unknown"):"…";
+        string total=bytes.HasValue?Format.Size(checked(inv.Total+bytes.Value)):"—";
+        return T($"原始合计约 {total}   ·   工程 {extra}   ·   其他 {other}   ·   可用 {space}",
+                 $"Source ~{total}   ·   Projects {extra}   ·   Other {other}   ·   Free {space}");
+    }
+    async void EstimateHome(){
+        if(SelectedCount==0||projectBytes!=null||sizeUnavailable||folderScan!=null)return;
+        var plan=ProjectPlan.From(projects);var current=vault;var source=sources;
+        using var scan=new CancellationTokenSource();folderScan=scan;
+        try{
+            long bytes=(await Task.Run(()=>plan.Estimate(current,source,scan.Token),scan.Token)).Bytes;
+            if(!scan.IsCancellationRequested)projectBytes=bytes;
+        }catch(OperationCanceledException){}
+        catch(Exception){if(!scan.IsCancellationRequested)sizeUnavailable=true;}
+        finally{if(folderScan==scan)folderScan=null;}
+        if(!scan.IsCancellationRequested&&IsLoaded&&page==0&&job==null)Render();
+    }
+    static string Since(DateTimeOffset t){
+        var elapsed=DateTimeOffset.Now-t;
+        if(elapsed.TotalMinutes<0)return T("请核对时钟","Check clock");
+        if(elapsed.TotalMinutes<1)return T("刚刚","Just now");
+        if(elapsed.TotalHours<1)return T($"{(int)elapsed.TotalMinutes} 分钟前",$"{(int)elapsed.TotalMinutes} min ago");
+        if(elapsed.TotalDays<1)return T($"{(int)elapsed.TotalHours} 小时前",$"{(int)elapsed.TotalHours} h ago");
+        return T($"{elapsed.Days} 天前",$"{CountEn(elapsed.Days,"day")} ago");
     }
     void Home(){
+        EstimateHome();
         var body=Stack();
         Body.Content=Scroll(body);
-        var key=Link(T("备份钥匙","Recovery key"),()=>Navigate(5),"KeyShortcut","Key").Margin(r:10);
+        var key=Link(!HasLibrary||compact?T("备份钥匙","Recovery key"):T("备份钥匙 · ","Key · ")+KeySummary,()=>Navigate(5),"KeyShortcut","Key").Margin(r:10);
         if(First){
             Header(Line(key,Link(English?"English":"简体中文",()=>SetLanguage(!English),"HomeLanguage","Globe")),existing.Length>0?titles[0]:T("首次使用","Get started"));
             body.Children.Add(Tabs([T("备份这台电脑","Back up this PC"),T("恢复已有备份","Restore a backup")],showRestore?1:0,n=>{showRestore=n==1;Render();},"WelcomeTab").Margin(b:17));
@@ -32,7 +62,7 @@ public partial class MainWindow
             string summary=inv.HasData?T($"{inv.Sessions.Count:N0} 个聊天文件  ·  {inv.MemoryCount} 份记忆文档  ·  {inv.CustomSkills} 个自定义技能",
                 $"{CountEn(inv.Sessions.Count,"chat file")}  ·  {CountEn(inv.MemoryCount,"memory doc")}  ·  {CountEn(inv.CustomSkills,"skill")}"):
                 T("可以手动选择资料，或打开已有备份。","Choose a data folder or open an existing backup.");
-            var check=Badge(inv.HasData?"Check":"Hint","#FFFFFF",inv.HasData?"Green":"Amber",44);
+            var check=Badge(inv.HasData?"Check":"Hint","Panel",inv.HasData?"Green":"Amber",44);
             check.CornerRadius=new(22);
             var status=Txt(detected,compact?18:20,"Ink",true,true).Named("MainState",detected);
             var notes=Stack(status,Hint(summary).Named("DataSummary",summary).Margin(t:3),
@@ -54,13 +84,15 @@ public partial class MainWindow
             }
             body.Children.Add(Section(existing.Length>0?T("新备份保存到哪里？","Where should a new backup go?"):T("备份保存到哪里？","Where should backups go?")).Margin(t:compact?13:22,b:12));
             body.Children.Add(DestinationRow());
-            body.Children.Add(DiskLine().Margin(t:9,b:9));
+            body.Children.Add(Hint(Capacity(SelectedCount==0?0:projectBytes)).Named("FirstCapacity").Margin(t:8,b:7));
+            if(!ready||string.Equals(Path.GetPathRoot(sources.Home),Path.GetPathRoot(vault.Root),StringComparison.OrdinalIgnoreCase))body.Children.Add(DiskLine().Margin(b:6));
             body.Children.Add(Rule());
             body.Children.Add(ProjectSummary());
             var primary=Main(T("创建我的备份","Create my backup"),()=>RequestBackup(false),"BackupNow","Backup");
             primary.IsEnabled=inv.HasData||SelectedCount>0;
             body.Children.Add(Line(primary,Link(T("预览本机资料","Preview local data"),PreviewInventory,"PreviewData").Margin(15)).Margin(t:compact?14:21));
             body.Children.Add(LockLine().Margin(t:15));
+            body.Children.Add(Link(T("换机向导","Move to a new PC"),()=>StartMove(0),"HomeMove","Restore").Left().Margin(t:6));
             if(prefs.VerifyAfterBackup)body.Children.Add(Hint(T("已开启备份后自动完整校验。","Automatic full verification is on.")).Margin(26,6));
             return;
         }
@@ -72,9 +104,9 @@ public partial class MainWindow
             issues?T("备份库需要检查","Archive needs attention"):
             complete?T("上次备份已保存","Last backup saved"):T("可以开始备份","Ready to back up");
         string detail=driveIssue??(!IsOpen?T("请用原来的备份钥匙解锁。","Unlock with your original key."):
-            complete?Latest!.Time.LocalDateTime.ToString(English?"MMM d, yyyy   HH:mm":"yyyy年M月d日   HH:mm",System.Globalization.CultureInfo.GetCultureInfo(English?"en-US":"zh-CN"))+"    ·    "+Format.Size(Latest.Bytes):
+            complete?Since(Latest!.Time)+"   ·   "+Latest.Time.LocalDateTime.ToString("yyyy-MM-dd HH:mm")+T("   ·   上次新增 ","   ·   Last added ")+Format.Size(Latest.Added):
             T("还没有完整备份","No full backup yet"));
-        var icon=Badge(!ready?"Disk":!IsOpen?"Lock":issues?"Hint":healthy?"Check":"Disk","#FFFFFF",issues?"Red":healthy?"Green":IsOpen?"Blue":"Amber",compact?42:48);
+        var icon=Badge(!ready?"Disk":!IsOpen?"Lock":issues?"Hint":healthy?"Check":"Disk","Panel",issues?"Red":healthy?"Green":IsOpen?"Blue":"Amber",compact?42:48);
         icon.CornerRadius=new(24);
         var statusText=Stack(Txt(headline,compact?18:20,"Ink",true,true).Named("MainState",headline),Hint(detail).Margin(t:4));
         Button go=!ready?Main(T("重新选择备份库","Locate backup"),ChooseExisting,"ChooseRepo","Folder"):
@@ -87,19 +119,24 @@ public partial class MainWindow
         band.MinHeight=compact?48:62;
         body.Children.Add(Banner(band,null,compact?13:18));
         var target=Txt(vault.Root,14,"Mute").Named("DiskName",vault.Root);target.ToolTip=vault.Root;
-        var secondary=IsOpen?Link(T("查看历史","View history"),()=>Navigate(4),"ViewHistory"):
+        var secondary=IsOpen?Link(T("查看历史","View history"),()=>Navigate(9),"ViewHistory"):
             Link(T("新建备份","New backup"),ChooseNew,"ChooseNew");
         body.Children.Add(Pair(Before(Glyph("Disk",16,"Mute").Margin(r:10),target),
             Line(Link(T("更改位置","Change location"),LocationChoice,"ChangeLocation").Margin(r:9),secondary)).Margin(t:7));
+        ScheduleNote(body);
         body.Children.Add(HealthRow().Margin(t:6));
-        string sum=T("本机资料约 ","Local data  ")+Format.Size(inv.Total)+T("  ·  不含工程","  ·  projects excluded");
-        body.Children.Add(Pair(Section(T("本次备份范围","Backup contents")),Txt(sum,13,"Mute").Named("DataSummary",sum)).Margin(t:compact?10:15,b:11));
+        if(compact&&HasLibrary)body.Children.Add(Hint(T("备份钥匙　","Recovery key   ")+KeySummary).Margin(t:5));
+        string sum=Capacity(SelectedCount==0?0:projectBytes);
+        var stats=Hint(sum).Named("DataSummary",sum);
+        stats.ToolTip=T("原始大小包含已勾选的工程。去重、压缩后的实际新增量以备份结果为准。","Source size includes selected projects. Added bytes are measured after deduplication and compression.");
+        body.Children.Add((compact?(FrameworkElement)Stack(Section(T("本次备份范围","Backup contents")),stats.Margin(t:4)):Pair(Section(T("本次备份范围","Backup contents")),stats)).Margin(t:compact?11:15,b:10));
         body.Children.Add(InventoryRows(true));
         var foot=IsOpen&&!vault.HasExport?
             Pair(Before(Glyph("Key",16,"Amber").Margin(r:10),Hint(T("换电脑前，请把钥匙另存到安全位置。","Save your key before changing computers."))),
                 Line(Link(T("查看来源","View source"),ChangeSource,"ChangeSource"),Link(T("另存备份钥匙","Save key"),()=>Navigate(5),"SaveHint"))):
             Pair(LockLine(),Link(T("查看来源","View source"),ChangeSource,"ChangeSource"));
         body.Children.Add(foot.Margin(t:compact?5:8));
+        body.Children.Add(Link(T("换机向导","Move to a new PC"),()=>StartMove(0),"HomeMove","Restore").Left().Margin(t:4));
     }
     FrameworkElement LockLine()=>Before(Glyph("Lock",16,"Mute").Margin(r:10),Hint(IsOpen&&vault.HasExport?T("备份已加密，下次只保存有变化的数据。","Backups are encrypted. Only changes are stored next time."):T("备份仅保存在本机，恢复钥匙请分开保管。","Backups stay local. Keep the recovery key separate.")));
     FrameworkElement DiskLine(){
@@ -111,7 +148,7 @@ public partial class MainWindow
     int SelectedCount=>projects.Count(p=>p.Available&&p.Included);
     FrameworkElement ProjectSummary()=>DataRow("Folder",T("项目工程","Projects"),
         Line(Txt(SelectedCount==0?T("仅保存路径","Paths only"):T($"已选 {SelectedCount} 项",$"{SelectedCount} selected"),14,"Mute").Margin(r:6),
-            Link(T("选择工程","Select projects"),()=>Navigate(3),"SelectProjects")),null,"#E8F1FF","#4476AC");
+            Link(T("选择工程","Select projects"),()=>Navigate(3),"SelectProjects")),null,"HintBlue","Blue");
     FrameworkElement InventoryRows(bool showBar=false){
         int compressed=inv.Sessions.Count(x=>x.Name.EndsWith(".zst",StringComparison.OrdinalIgnoreCase));
         var memoryDbs=inv.Databases.Where(f=>f.Name.StartsWith("memories",StringComparison.OrdinalIgnoreCase)).ToList();
@@ -126,14 +163,14 @@ public partial class MainWindow
         var rows=Stack();
         if(showBar){
             var bar=new Grid{Height=8};
-            var slices=new[]{(chats,"#467BE4"),(memory,"#43A1CA"),(images,"#24A586"),(rules,"#E4A647")}.Where(x=>x.Item1>0).ToList();
+            var slices=new[]{(chats,"#467BE4"),(memory,"#43A1CA"),(images,"#24A586"),(rules,"#E4A647"),(SelectedCount==0?0L:projectBytes??0L,"#899FBD")}.Where(x=>x.Item1>0).ToList();
             for(int i=0;i<slices.Count;i++){
                 var (size,color)=slices[i];
                 bar.ColumnDefinitions.Add(new(){Width=new GridLength(size,GridUnitType.Star)});
                 var slice=new Border{Background=B(color),CornerRadius=new(i==0?4:0,i+1==slices.Count?4:0,i+1==slices.Count?4:0,i==0?4:0)};
                 Grid.SetColumn(slice,i);bar.Children.Add(slice);
             }
-            rows.Children.Add(Box(bar,"#E7EEF8",0,4).Margin(b:compact?6:11));
+            rows.Children.Add(Box(bar,"Rule",0,4).Margin(b:compact?6:11));
         }
         Grid Values(string info,long bytes,string id="",bool include=true){
             var count=Txt(info,13,"Mute").Named(id,info);count.ToolTip=info;
@@ -145,13 +182,13 @@ public partial class MainWindow
         rows.Children.Add(DataRow("Book",T("长期记忆","Long-term memory"),
             Values(T($"{inv.MemoryCount:N0} 份文档",CountEn(inv.MemoryCount,"document")),memory,"MemoryCount"),
             memoryDbs.Count!=0?T($"包含 {memoryDbs.Count} 个本机记忆数据库",CountEn(memoryDbs.Count,"local memory database")):
-            inv.MemoryCount==0?T("尚未找到本机记忆文档","No local memory documents found"):T("记忆文档和项目摘要","Memory documents and project summaries"),"#E6F6FF","#0379AF"));
+            inv.MemoryCount==0?T("尚未找到本机记忆文档","No local memory documents found"):T("记忆文档和项目摘要","Memory documents and project summaries"),"Sky","SkyInk"));
         rows.Children.Add(DataRow("Image",T("图片与附件","Images & attachments"),Values(!prefs.Images?T("未选择","Excluded"):
             T($"{inv.Images.Count:N0} 个文件",CountEn(inv.Images.Count,"file")),images,include:prefs.Images),
-            T("Codex 生成的图片和已保存附件","Generated images and saved attachments"),"#DFF8F1","#00866D"));
+            T("Codex 生成的图片和已保存附件","Generated images and saved attachments"),"HintGreen","Green"));
         rows.Children.Add(DataRow("Rules",T("规则与技能","Rules & skills"),Values(!prefs.Rules?T("未选择","Excluded"):
             T($"{inv.CustomSkills} 个自定义技能",CountEn(inv.CustomSkills,"custom skill")),rules,include:prefs.Rules),
-            T("全局规则、工作习惯和自定义技能","Global rules, preferences and custom skills"),"#FFF1DB","#AD6800"));
+            T("全局规则、工作习惯和自定义技能","Global rules, preferences and custom skills"),"HintAmber","Amber"));
         rows.Children.Add(ProjectSummary());
         return rows;
     }

@@ -11,7 +11,7 @@ internal static class L
         "Preparing skill ZIP"=>title,"检查本机数据"=>"Checking local data","统计工程大小"=>"Measuring projects","复制已有备份"=>"Copying archive",
         "保存数据库快照"=>"Saving databases","更新个人 AI 记忆库"=>"Updating AI memory","整理换账号资料"=>"Organizing chats",
         "加密增量备份"=>"Encrypting changes","检查备份"=>"Checking backup","备份完成"=>"Backup completed","完整校验"=>"Verifying archive",
-        "保存个人修订"=>"Saving changes","提取并逐个校验"=>"Extracting and verifying","整理恢复目录"=>"Preparing recovered files",
+        "保存个人修订"=>"Saving changes","提取并逐个校验"=>"Extracting and verifying","整理恢复目录"=>"Preparing recovered files","核对提取内容"=>"Checking extracted files",
         "读取备份"=>"Reading backup","已提取到独立文件夹"=>"Extraction complete","导入本机资料"=>"Importing local data",
         "核对新电脑的路径"=>"Checking new paths","本机资料已导入"=>"Import complete",_=>"Working"};
     public static string ProgressDetail(string detail)=>English&&detail=="正在核对备份版本和数据包…"?"Listing versions and data packs…":

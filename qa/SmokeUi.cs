@@ -17,7 +17,7 @@ public static class SmokeUi
         string log=Path.Combine(folder,"ui.log");File.WriteAllText(log,"");
         void Log(string s)=>File.AppendAllText(log,s+Environment.NewLine);
         app.DispatcherUnhandledException+=(_,e)=>{Log(e.Exception.ToString());e.Handled=true;app.Shutdown(2);};
-        try{await MainWindow.Test(folder,Log);Log("DONE");app.Shutdown(0);}
+        try{if(args.Length>1)await MainWindow.Exercise(folder,Log,args[1]);else await MainWindow.Test(folder,Log);Log("DONE");app.Shutdown(0);}
         catch(Exception e){Log(e.ToString());app.Shutdown(1);}
     }
 }
@@ -32,13 +32,13 @@ public partial class MainWindow
         string session=Path.Combine(alt,"sessions","rollout-"+Guid.NewGuid()+".jsonl");
         Put(session,Row("每次做软件都要先给我看效果图，再进行开发")+Row("将主题改成海边，保留原来的文案"));
         Put(Path.Combine(alt,"AGENTS.md"),"请用中文沟通，先说结论");
-        foreach(string label in new[]{"girl-group-mv","club-poster-studio","design-taste-frontend","impeccable","poster-art-director","apple-design","pinokio","vidmuse","hatch-pet"}){
+        foreach(string label in new[]{"demo-mv","demo-photo","demo-ui-design","demo-review","demo-poster","demo-layout","demo-local","demo-film","demo-figures"}){
             Put(Path.Combine(alt,"skills",label,"SKILL.md"),$"---\nname: {label}\ndescription: Read this local skill before use.\n---\n# Skill\nPreview only.");
         }
-        Put(Path.Combine(alt,"skills/poster-art-director/SKILL.md"),"---\nname: poster-art-director\ndescription: Check sizes and layout before delivery.\n---\nReview design token names and file sizes.");
+        Put(Path.Combine(alt,"skills/demo-poster/SKILL.md"),"---\nname: demo-poster\ndescription: Check sizes and layout before delivery.\n---\nReview design token names and file sizes.");
         Put(Path.Combine(alt,"skills/.system/system-qa/SKILL.md"),"---\nname: system-qa\ndescription: Read only.\n---");
-        Put(Path.Combine(alt,"skills/girl-group-mv/scripts/demo.ps1"),"throw 'must not run'");
-        Put(Path.Combine(alt,"skills/girl-group-mv/references/demo.md"),"### 示例");
+        Put(Path.Combine(alt,"skills/demo-mv/scripts/demo.ps1"),"throw 'must not run'");
+        Put(Path.Combine(alt,"skills/demo-mv/references/demo.md"),"### 示例");
         var paths=new[]{"品牌视觉","活动视频","官网开发","海报设计","工作记录与长文件名 - Weekly program 21","视觉作品","更新稿"}.Select(p=>Path.Combine(mock,"Work",p)).ToArray();
         foreach(var p in paths)Put(Path.Combine(p,"demo.txt"),"example");
         string prefs=Path.Combine(profile,"prefs.json");
@@ -50,8 +50,8 @@ public partial class MainWindow
         }
         async Task Wait(MainWindow w){
             await Task.Delay(140);await w.Dispatcher.InvokeAsync(()=>w.UpdateLayout(),DispatcherPriority.ApplicationIdle);
-            for(int i=0;i<900&&(w.job!=null||w.folderScan!=null);i++)await Task.Delay(90);
-            w.UpdateLayout();if(w.job!=null||w.folderScan!=null)throw new Exception("timeout");
+            for(int i=0;i<1200&&(w.Busy||w.folderScan!=null);i++)await Task.Delay(90);
+            w.UpdateLayout();if(w.Busy||w.folderScan!=null)throw new Exception("timeout");
         }
         IEnumerable<FrameworkElement> Kids(DependencyObject g){
             for(int i=0;i<VisualTreeHelper.GetChildrenCount(g);i++){
@@ -75,7 +75,10 @@ public partial class MainWindow
                 ??throw new Exception("No control "+id+" on "+w.page);
         }
         async Task Click(MainWindow w,string id){
-            var b=Control<ButtonBase>(w,id);if(!b.IsEnabled)throw new Exception("Disabled "+id);
+            var b=Control<ButtonBase>(w,id);if(!b.IsEnabled){
+                log($"STATE {id} busy={w.job!=null} enabled={w.Pages.IsEnabled} modal={w.Veil.IsVisible} page={w.page} verifying={w.verifying} scan={w.folderScan!=null}");
+                await Snap(w,"disabled-"+id);throw new Exception("Disabled "+id);
+            }
             if(b is CheckBox check)check.IsChecked=check.IsChecked!=true;
             if(b is RadioButton radio)radio.IsChecked=true;
             b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent,b));await Wait(w);
@@ -122,13 +125,13 @@ public partial class MainWindow
         await Click(win,"ConfirmProjects");Assert(win.page==0&&Settings.Read(prefs).Selected.Length==paths.Length,"persist confirmed projects");
         await Click(win,"SkillsTab");await Snap(win,"10-skills");
         Control<TextBox>(win,"SearchSkills").Text="MV";await Wait(win);await Click(win,"ViewSkill");await Snap(win,"11-skill-view");
-        Assert(win.Veil.IsVisible&&win.selectedSkill!.EndsWith("girl-group-mv"),"read local SKILL.md without running scripts");
+        Assert(win.Veil.IsVisible&&win.selectedSkill!.EndsWith("demo-mv"),"read local SKILL.md without running scripts");
         await Click(win,"CloseSkillView");
-        Put(Path.Combine(alt,"skills/girl-group-mv/.env"),"private-local-example");
-        Put(Path.Combine(alt,"skills/girl-group-mv/.git/config"),"excluded");
+        Put(Path.Combine(alt,"skills/demo-mv/.env"),"private-local-example");
+        Put(Path.Combine(alt,"skills/demo-mv/.git/config"),"excluded");
         var single=Path.Combine(mock,"技能分享.zip");var multi=Path.Combine(mock,"技能合集.zip");
         await Click(win,"ExportSkills");await Snap(win,"34-export");
-        Assert(win.share is {Files.Count:3,Scripts:1,Skipped.Count:2}&&win.share.Files.All(x=>x.StartsWith("girl-group-mv/")),"single skill preview lists payload, flags script and excludes private files");
+        Assert(win.share is {Files.Count:3,Scripts:1,Skipped.Count:2}&&win.share.Files.All(x=>x.StartsWith("demo-mv/")),"single skill preview lists payload, flags script and excludes private files");
         await Click(win,"ShareList1");Assert(Control<TextBox>(win,"ShareFiles").Text.Contains(".env"),"inspect excluded names before sharing");
         await Click(win,"ShareList0");await win.SaveSharedZip(single);await Wait(win);
         Assert(File.Exists(single)&&win.share==null&&win.FootTitle.Text.Contains("校验"),"save only current skill as verified ZIP without creating archive");
@@ -232,7 +235,7 @@ public partial class MainWindow
         await Click(win,"SettingsTab");await Click(win,"AutoVerify");await Click(win,"HomeTab");
         File.AppendAllText(session,Row("自动校验取消后保留这一份。"));
         win.RequestBackup(false);
-        for(int n=0;n<600&&!win.verifying&&win.job!=null;n++)await Task.Delay(75);
+        for(int n=0;n<600&&!win.verifying&&win.Busy;n++)await Task.Delay(75);
         Assert(win.verifying&&win.job!=null,"auto verification starts only after writing the new version");
         win.FootClick(win.FootAction,new RoutedEventArgs());await Wait(win);
         Assert(win.verification?.Last is {Automatic:true,Outcome:CheckOutcome.Cancelled}&&win.versions.Count==5&&win.FootTitle.Text.Contains("备份已保存"),"cancel automatic read leaves completed backup and clearly identifies unfinished verification");
@@ -327,12 +330,12 @@ public partial class MainWindow
         await Snap(friend,"42-friend-install");
         Assert(friend.install?.Files.Count==3&&friend.install.Scripts&&friend.skills.Count==0,"fresh friend sees reviewed ZIP and scripts before installation");
         await Click(friend,"ConfirmInstall");await Snap(friend,"43-installed");
-        Assert(friend.skills.Count==1&&friend.skills[0].Id=="girl-group-mv"&&File.Exists(Path.Combine(friend.skills[0].Folder,"references/demo.md"))&&!Path.Exists(Path.Combine(friend.skills[0].Folder,".env")),"friend installs exported single ZIP with references but no excluded data");
+        Assert(friend.skills.Count==1&&friend.skills[0].Id=="demo-mv"&&File.Exists(Path.Combine(friend.skills[0].Folder,"references/demo.md"))&&!Path.Exists(Path.Combine(friend.skills[0].Folder,".env")),"friend installs exported single ZIP with references but no excluded data");
         await Click(friend,"AddSkill");await Click(friend,"InstallTab1");friend.LoadSkillSource(multi,true);await Wait(friend);
         var options=Control<ComboBox>(friend,"SkillCandidates");
         Assert(options.Items.Count==9,"friend sees all skills from batch export");
-        options.SelectedItem=friend.candidates.Single(x=>x.Name=="impeccable");await Click(friend,"ReviewSkill");await Click(friend,"ConfirmInstall");
-        Assert(friend.skills.Count==2&&friend.skills.Any(x=>x.Name=="impeccable")&&!friend.HasLibrary,"choose one skill from a batch without importing any backup");
+        options.SelectedItem=friend.candidates.Single(x=>x.Name=="demo-review");await Click(friend,"ReviewSkill");await Click(friend,"ConfirmInstall");
+        Assert(friend.skills.Count==2&&friend.skills.Any(x=>x.Name=="demo-review")&&!friend.HasLibrary,"choose one skill from a batch without importing any backup");
         friend.Close();
     }
 }

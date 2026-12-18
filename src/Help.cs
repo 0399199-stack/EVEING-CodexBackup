@@ -28,7 +28,7 @@ public partial class MainWindow
         };
         var intro=Stack(Txt(headings[chapter],compact?17:19,"Ink",true,true).Margin(t:14,b:12));
         UIElement Row(int i){
-            var digit=Box(Txt((i+1).ToString(),17,"Blue",true).Center(),"#E1EEFF",0,22).Size(40,40).Margin(r:15);
+            var digit=Box(Txt((i+1).ToString(),17,"Blue",true).Center(),"HintBlue",0,22).Size(40,40).Margin(r:15);
             digit.VerticalAlignment=VerticalAlignment.Top;
             return Before(digit,Stack(Txt(steps[i].Item1,15,"Ink",false,true),Hint(steps[i].Item2).Margin(t:3)));
         }
@@ -64,23 +64,28 @@ public partial class MainWindow
         var scroller=Scroll(panel);
         var lang=Switcher(["简体中文","English"],English?1:0,i=>SetLanguage(i==1),"Lang").Size(compact?202:258);
         panel.Children.Add(Pair(Before(Glyph("Globe",26).Margin(r:17),Stack(Section(T("界面语言","Language")),Hint(T("切换后立即生效，原始资料保持不变。","Applies immediately. Files stay unchanged.")).Margin(t:4))),lang).Margin(t:6,b:19));
-        panel.Children.Add(Rule());panel.Children.Add(Section(T("备份位置","Backup location")).Margin(t:21,b:12));
+        var theme=Switcher([T("跟随系统","System"),T("浅色","Light"),T("深色","Dark")],prefs.Theme,ThemeChanged,"Theme").Size(English?270:258);
+        panel.Children.Add(DataRow("Appearance",T("外观","Appearance"),theme));
+        panel.Children.Add(UpdateRow());
+        panel.Children.Add(DataRow("Hint",T("脱敏诊断报告","Redacted diagnostics"),Link(T("生成并预览","Preview"),Diagnostics,"Diagnostics")));
+        panel.Children.Add(Section(T("备份位置","Backup location")).Margin(t:21,b:12));
         var path=Txt(vault.Root,compact?15:17,"Ink");path.ToolTip=vault.Root;
         panel.Children.Add(Banner(Stack(Before(Glyph("Disk",22,"Mute").Margin(r:11),path),DiskLine().Margin(t:8,b:11),
             Line(Btn(T("选择其他目录","Choose folder"),ChooseNew,"Btn","Folder","SettingsChoose"),
                 Link(T("复制已有备份","Copy existing backup"),CopyArchive,"SettingsCopy").Margin(9))),
                 compact?null:Art(-1,183,122).Margin(r:13),18));
         panel.Children.Add(Pair(Hint(T("切换目录不会移动旧备份，也不会删除历史版本。","Changing folders won't move or delete earlier backups.")),Link(T("打开已有备份","Open a backup"),ChooseExisting,"SettingsOpen")).Margin(t:9));
+        panel.Children.Add(DataRow("Home",AutoLabel,Btn(T("设置计划","Schedule"),AutoPanel,"Btn",null,"AutoSettings"),AutoDescription()));
         panel.Children.Add(DataRow("Shield",T("备份后自动完整校验","Verify after every new backup"),
             Check(T("备份后自动完整校验","Verify after every new backup"),prefs.VerifyAfterBackup,x=>{prefs.VerifyAfterBackup=x;Save();},"AutoVerify",true),
-            T("新增备份或保存新版记忆库后回读全部数据。备份越大，耗时越长。","Rereads the entire archive after each new version, including memory updates. Large backups take longer."),"#E2F8F0","Green").Margin(t:8));
+            T("新增备份或保存新版记忆库后回读全部数据。备份越大，耗时越长。","Rereads the entire archive after each new version, including memory updates. Large backups take longer."),"HintGreen","Green").Margin(t:8));
         panel.Children.Add(Section(T("备份范围","What to back up")).Margin(t:16,b:6));
         panel.Children.Add(DataRow("Chat",T("聊天记录与长期记忆","Chats and long-term memory"),Line(Glyph("Lock",16,"Mute").Margin(r:8),Txt(T("始终备份","Always included"),14,"Mute"))));
-        async void Changed(){double prev=scroller.VerticalOffset;Save();preview=null;await Reload();if(Body.Content is ScrollViewer next)next.ScrollToVerticalOffset(prev);}
+        async void Changed(){double prev=scroller.VerticalOffset;Save();if(!draft.Pending)preview=null;await Reload();if(Body.Content is ScrollViewer next)next.ScrollToVerticalOffset(prev);}
         panel.Children.Add(DataRow("Rules",T("全局规则与自定义技能","Global rules and custom skills"),
-            Check(T("备份规则和技能","Include rules and skills"),prefs.Rules,x=>{prefs.Rules=x;Changed();},"ToggleRules",true),null,"#FFF3DD","Amber"));
+            Check(T("备份规则和技能","Include rules and skills"),prefs.Rules,x=>{prefs.Rules=x;Changed();},"ToggleRules",true),null,"HintAmber","Amber"));
         panel.Children.Add(DataRow("Image",T("图片与附件","Images and attachments"),
-            Check(T("备份图片和附件","Include images and attachments"),prefs.Images,x=>{prefs.Images=x;Changed();},"ToggleImages",true),null,"#E2F8F0","Green"));
+            Check(T("备份图片和附件","Include images and attachments"),prefs.Images,x=>{prefs.Images=x;Changed();},"ToggleImages",true),null,"HintGreen","Green"));
         panel.Children.Add(ProjectSummary());
         panel.Children.Add(Section(T("新手教程","Quick guide")).Margin(t:26,b:13));
         panel.Children.Add(Banner(Stack(Txt(T("启动时显示教程","Show the guide at startup"),16,"Ink"),Hint(T("关闭后仍可在这里随时查看。","You can always reopen it here.")).Margin(t:5,b:10),
@@ -99,16 +104,30 @@ public partial class MainWindow
         panel.Children.Add(DataRow("Folder",T("工程目录","Project folders"),Btn(T("管理目录","Manage folders"),()=>Navigate(3))));
         Body.Content=scroller;
     }
+    void HelpPage(){
+        var panel=Stack(Banner(Stack(Section(T("第一次使用","First steps")),Hint(T("先选一个目标，按步骤核对资料、备份和钥匙。","Choose a goal and follow the steps to review files, backups and keys.")).Margin(t:7)),compact?null:Art(2,140,130)));
+        for(int n=0;n<3;n++){
+            int i=n;
+            panel.Children.Add(DataRow(new[]{"Disk","Chat","Restore"}[n],Topics[n],Link(T("查看教程","Open guide"),()=>Guide(i),"HelpGuide"+i)));
+        }
+        panel.Children.Add(DataRow("Restore",T("跟随向导换电脑","Move step by step"),Main(T("换机向导","Move wizard"),()=>StartMove(0),"HelpMove")));
+        panel.Children.Add(DataRow("Hint",T("脱敏诊断报告","Redacted diagnostics"),Link(T("本机预览","Preview"),Diagnostics,"HelpDiagnostics")));
+        panel.Children.Add(DataRow("Key",T("检查换机钥匙","Test a key file"),Link(T("备份钥匙","Recovery key"),()=>Navigate(5)),T("选择要带走的文件，单独测试解锁。","Check your actual copy independently.")));
+        panel.Children.Add(DataRow("Book",T("分享技能","Share skills"),Link(T("技能管理","Skills"),()=>Navigate(2)),T("选择技能并导出 ZIP。分享前核对隐私与脚本。","Select skills and export a ZIP. Review scripts and privacy first.")));
+        Body.Content=Scroll(panel);
+    }
     void About(){
         Body.Content=Scroll(Stack(Banner(Stack(Txt(T("Codex 备份助手","Codex Backup Assistant"),20,"Ink",true),
-            Txt("1.1.1   ·   Windows x64",15,"Mute").Named("BuildVersion").Margin(t:8),Hint(T("增量备份、个人记忆和独立恢复，资料由你保管。","Local incremental backup, personal memory and independent recovery.")).Margin(t:8)),
+            Txt("1.2.0   ·   Windows x64",15,"Mute").Named("BuildVersion").Margin(t:8),Hint(T("增量备份、个人记忆和独立恢复，资料由你保管。","Local incremental backup, personal memory and independent recovery.")).Margin(t:8)),
             compact?null:Art(-1,205,133)),
-            DataRow("Hint",T("软件版权","Copyright"),Txt("© 2026 EVEING",15,"Ink").Named("Credit")).Margin(t:12),
+            UpdateRow(),
+            DataRow("Globe",T("GitHub 仓库","GitHub repository"),RepositoryLink("AboutRepo")),
+            DataRow("Hint",T("软件版权","Copyright"),Txt("© 2026 EVEING",15,"Ink").Named("Credit")),
             DataRow("Chat",T("联系作者","Contact"),Line(Txt("0399199@gmail.com").Named("Address"),Link(T("复制","Copy"),()=>Copy("0399199@gmail.com",T("已复制联系邮箱。","Contact address copied."))))),
             DataRow("Book",T("新手教程","Quick guide"),Link(T("查看教程","Open guide"),()=>Guide(0))),
             Section(T("隐私与安全","Privacy & safety")).Margin(t:24,b:10),
-            Hint(T("程序在本地整理资料，不会自动上传聊天、记忆或工程。仅在主动选择 GitHub 来源时联网获取公开技能。导出文档和恢复后的文件可以直接阅读，请先检查隐私。联系作者时请勿发送钥匙、账号凭据或整份备份。",
-                "Your data is processed locally. Only the optional public GitHub import makes a network request. Exported and restored files are readable. Never send the author your keys, credentials or backups.")),
-            Hint(T("本工具由 EVEING 独立制作，与 OpenAI 无隶属关系。包含 restic 0.20.0、ZstdSharp.Port 与 .NET。各组件保留原作者权利，详见随附的第三方许可。","An independent EVEING application, unaffiliated with OpenAI. Includes restic 0.20.0, ZstdSharp.Port and .NET. See the accompanying third-party notices.")).Margin(t:14)));
+            Hint(T("程序在本地整理资料，不会自动上传聊天、记忆或工程。选择 GitHub 技能或检查更新时会连接公开来源。导出文档和恢复后的文件可以直接阅读，请先检查隐私。联系作者时请勿发送钥匙、账号凭据或整份备份。",
+                "Your data is processed locally. Optional GitHub skill imports and update checks use the network. Exported and restored files are readable. Never send the author your keys, credentials or backups.")),
+            Hint(T("本工具由 EVEING 独立制作，与 OpenAI 无隶属关系。应用源码使用 MIT 许可。restic 0.20.0、ZstdSharp.Port 和 .NET 的许可见随附说明。","An independent EVEING application, unaffiliated with OpenAI. Source licensed under MIT. See the bundled notices for restic 0.20.0, ZstdSharp.Port and .NET.")).Margin(t:14)));
     }
 }

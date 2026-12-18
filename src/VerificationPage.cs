@@ -8,10 +8,10 @@ public partial class MainWindow
     VerificationJournal? verification;
     bool verifying;
     async Task RefreshVerificationScope(){
-        if(page is not (0 or 4)||!loadedOnce||job!=null||Veil.IsVisible||verification is not {SameScope:true} current)return;
+        if(page is not (0 or 4 or 5 or 9 or 12)||!loadedOnce||Busy||Veil.IsVisible||verification is not {SameScope:true} current)return;
         var source=vault;var listed=versions;
         bool stillCurrent=await Task.Run(()=>current.Covers(source,listed));
-        if(!stillCurrent&&current==verification&&job==null&&IsLoaded&&!Veil.IsVisible&&page is 0 or 4)await Reload();
+        if(!stillCurrent&&current==verification&&!Busy&&IsLoaded&&!Veil.IsVisible&&page is 0 or 4 or 5 or 9 or 12)await Reload();
     }
     static string CheckTime(DateTimeOffset time)=>time.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
     static string OutcomeName(CheckOutcome status)=>status switch{
@@ -30,14 +30,15 @@ public partial class MainWindow
         CheckOutcome.Changed=>T("校验期间版本或文件有变化。等其他操作结束后，对当前库重新完整校验。","The archive changed while being read. Wait for other tasks to finish and verify again."),
         _=>T("尚不能判断是否损坏。请检查磁盘、读取权限及其他备份任务，然后重新校验。","Integrity is unknown. Check storage, permissions and other backup jobs, then retry.")};
 
+    string HealthLabel=>verifying?T("正在完整校验","Verifying"):
+            !IsOpen?T("暂时无法判断","Unavailable"):
+            verification?.Health==ArchiveHealth.Healthy?T("正常","Healthy"):
+            verification?.Health==ArchiveHealth.Issues?T("异常","Issues found"):
+            T("尚未完整校验","Not fully verified");
     FrameworkElement HealthRow(bool recovery=false){
         var last=verification?.Last;
         var health=IsOpen?verification?.Health:ArchiveHealth.Unchecked;
-        string status=verifying?T("正在完整校验","Verifying"):
-            !IsOpen?T("暂时无法判断","Unavailable"):
-            health==ArchiveHealth.Healthy?T("正常","Healthy"):
-            health==ArchiveHealth.Issues?T("异常","Issues found"):
-            T("尚未完整校验","Not fully verified");
+        string status=HealthLabel;
         string color=verifying?"Blue":health==ArchiveHealth.Healthy?"Green":health==ArchiveHealth.Issues?"Red":"Amber";
         var name=Txt(status,14,color).Named("HealthState",status);
         var heading=Line(Txt(T("备份健康","Archive health"),14).Margin(r:10),name);
@@ -60,6 +61,7 @@ public partial class MainWindow
 
     async Task<bool> VerifyArchive(bool automatic){
         if(verifying||job!=null||prefs.Identity==null)return false;
+        using var operation=new Operation(this);
         var journal=verification??new VerificationJournal(prefsPath,vault,prefs.Identity);
         VerificationReport? result=null;
         verifying=true;

@@ -7,10 +7,13 @@ using ZstdSharp;
 
 
 Console.OutputEncoding=Encoding.UTF8;
+if(args is ["--upgrade-ready",_]){PreviousBuild.Ready(args);await Task.Delay(1100);return;}
 var ui=new ConsoleSteps();
 var ct=CancellationToken.None;
+if(args is ["v12",var group]){await RevisionTests.Run(group,ui);return;}
 if(args is ["verify"]){await VerificationCases.Run(ui);return;}
-if(args is ["extra"] or ["net"] or ["verify-v1",_] or ["verify-v1",_,"1.1.0"]){await Cases.Run(args,ui);return;}
+if(args is ["extra"] or ["net"] or ["verify-v1",_] or ["verify-v1",_,"1.1.0" or "1.1.1"]){await Cases.Run(args,ui);return;}
+if(args.Length!=0)throw new ArgumentException("Unknown test group.");
 string testDir=Path.GetFullPath("work/results");
 Directory.CreateDirectory(testDir);
 void Assert(bool test,string message){
@@ -45,9 +48,9 @@ using(var c=new Compressor(3))File.WriteAllBytes(z,c.Wrap(Encoding.UTF8.GetBytes
 Write(Path.Combine(home,"memories/memory_summary.md"),"这是旧版记忆");
 Write(Path.Combine(home,"memories_v2/memory_summary.md"),"### 动画计划\n- example.md — 画面衔接保持自然");
 Write(Path.Combine(home,"memories_v2/extensions/ad_hoc/notes/a.md"),"菜单只按当天的确认版定价。");
-Write(Path.Combine(home,"AGENTS.md"),"简洁优先，精准修改\n默认偏好现代、极简、明亮、干净\nimpeccable");
-Write(Path.Combine(home,"skills/design-taste-frontend/SKILL.md"),"测试规则");
-Write(Path.Combine(profile,".agents/skills/impeccable/SKILL.md"),"测试规则");
+Write(Path.Combine(home,"AGENTS.md"),"简洁优先，精准修改\n默认偏好现代、极简、明亮、干净\ndemo-review");
+Write(Path.Combine(home,"skills/demo-design/SKILL.md"),"测试规则");
+Write(Path.Combine(profile,".agents/skills/demo-review/SKILL.md"),"测试规则");
 Write(Path.Combine(home,"auth.json"),"SECRET-IN-AUTH");
 Write(Path.Combine(home,"browser/cache/credentials.txt"),"SECRET-IN-BROWSER");
 Write(Path.Combine(home,"skills/private/.env"),"SECRET-IN-ENV");

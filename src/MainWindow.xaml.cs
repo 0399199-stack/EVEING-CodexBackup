@@ -31,6 +31,21 @@ public partial class MainWindow : Window
     int page,guideTopic;
     bool ready,compact,showRestore,wasStarted;
     CancellationTokenSource? job,folderScan;
+    int operations;
+    bool Busy=>job!=null||operations!=0;
+    void EnableWhenIdle()=>Navigation.IsEnabled=Pages.IsEnabled=!Busy;
+    // A single user operation may write a version, refresh the list, then verify it.
+    sealed class Operation:IDisposable
+    {
+        readonly MainWindow owner;
+        public Operation(MainWindow window){
+            owner=window;owner.operations++;owner.EnableWhenIdle();
+        }
+        public void Dispose(){
+            owner.operations--;owner.EnableWhenIdle();
+            if(!owner.Busy&&owner.page==10&&!owner.spaceAttempt)owner.Render();
+        }
+    }
     Action? footNext,sheetClosed;
     Task initial=Task.CompletedTask;
     public Task InitialLoad=>initial;
@@ -39,9 +54,10 @@ public partial class MainWindow : Window
     bool First=>!HasLibrary&&(prefs.Destination==null||ready);
     Snapshot? Latest=>versions.FirstOrDefault(v=>!v.Tags.Contains(Backup.MindTag));
     string[] titles=>[T("备份概览","Overview"),T("个人 AI 记忆库","AI Memory"),T("技能管理","Skills"),T("项目工程","Projects"),
-        T("恢复与迁移","Restore & Migrate"),T("备份钥匙","Recovery Key"),T("设置","Settings"),T("关于与版权","About")];
-    readonly string[] icons=["Home","Book","Skill","Folder","Restore","Key","Settings","Hint"];
-    readonly string[] navIds=["HomeTab","MemoryTab","SkillsTab","ProjectsTab","RestoreTab","KeysTab","SettingsTab","AboutTab"];
+        T("恢复与迁移","Restore & Migrate"),T("备份钥匙","Recovery Key"),T("设置","Settings"),T("关于与版权","About"),
+        T("聊天记录","Chats"),T("备份历史","History"),T("空间管理","Storage"),T("帮助与教程","Help & guides"),T("换机向导","Move to a new PC")];
+    readonly string[] icons=["Overview","Book","Skill","Folder","Restore","Key","Settings","Hint","Chat","Home","Storage","Guide"];
+    readonly string[] navIds=["HomeTab","MemoryTab","SkillsTab","ProjectsTab","RestoreTab","KeysTab","SettingsTab","AboutTab","ChatsTab","HistoryTab","StorageTab","HelpTab"];
 
     public MainWindow():this(Settings.Location,Sources.User,Sources.HomeVariable){}
     internal MainWindow(string settingsPath,string user,string? custom,string[]? localDrives=null)
@@ -52,7 +68,9 @@ public partial class MainWindow : Window
         English=prefs.English;
         sources=Sources.Resolve(profile,environment,prefs.Home);
         vault=StartVault();
+        ApplyTheme();
         InitializeComponent();
+        SourceInitialized+=(_,_)=>TitleTheme();
         var area=SystemParameters.WorkArea;
         MinWidth=Math.Min(MinWidth,area.Width);MinHeight=Math.Min(MinHeight,area.Height);
         Width=Math.Min(Width,area.Width-10);Height=Math.Min(Height,area.Height-8);
@@ -61,7 +79,11 @@ public partial class MainWindow : Window
             initial=Start();
         };
         SizeChanged+=(_,_)=>{if(wasStarted)SizeLayout();};
-        Activated+=async(_,_)=>await RefreshVerificationScope();
+        Activated+=async(_,_)=>{
+            if(loadedOnce&&!Busy&&!Veil.IsVisible&&page!=3&&prefs.Theme==0&&dark!=UseDark(0)){ApplyTheme();BuildSidebar();Render();}
+            if(testedFile!=null&&loadedOnce&&!Busy&&!Veil.IsVisible&&page is 0 or 5 or 12)Render();
+            await RefreshVerificationScope();
+        };
     }
     Vault StartVault(){
         if(prefs.Destination!=null){
@@ -74,7 +96,7 @@ public partial class MainWindow : Window
     }
     void SizeLayout(){
         bool small=Root.ActualWidth<1010||Root.ActualHeight<670;
-        RailWidth.Width=new(small?187:Math.Clamp(Root.ActualWidth*.198,212,256));
+        RailWidth.Width=new(small?190:Math.Clamp(Root.ActualWidth*.198,212,256));
         Pages.Margin=small?new(21,17,21,16):new(38,29,38,24);
         Heading.Margin=new(0,0,0,small?12:18);
         Dialog.MaxHeight=Math.Max(240,Root.ActualHeight-36);
@@ -84,9 +106,13 @@ public partial class MainWindow : Window
     bool loadedOnce;
     async Task Start(){
         BuildSidebar();
-        await Reload();
+        await Reload();LoadDraft();
         loadedOnce=true;
+        ConfigureTimer();
+        PreviousBuild.Ready(Environment.GetCommandLineArgs().Skip(1).ToArray());
         if(prefs.Guide!=false)Guide(0);
+        if(prefs.CheckOnLaunch&&updater.Configured)_=CheckUpdates(false);
+        if(prefs.Automatic!=null)_=CheckSchedule();
     }
     void Save(){
         try{prefs.Save(prefsPath);}
@@ -97,15 +123,16 @@ public partial class MainWindow : Window
         Sidebar.Children.Clear();Utilities.Children.Clear();
         Sidebar.Children.Add(Line(new Image{Source=(ImageSource)FindResource("Brand"),Width=compact?34:38,Height=compact?34:38}.Margin(r:10),
             Stack(Txt("Codex",compact?17:18,"Ink",true),Txt(T("备份助手","Backup Assistant"),13,"Mute")))
-            .Margin(compact?9:13,compact?14:30,0,compact?16:29));
-        for(int i=0;i<titles.Length;i++){
-            if(i==5)Sidebar.Children.Add(Rule().Margin(8,compact?7:14,8,compact?7:14));
+            .Margin(compact?9:13,compact?11:22,0,compact?12:22));
+        foreach(int i in new[]{0,8,1,2,3,9,4,5,10,6,11,7}){
+            if(i==9)Sidebar.Children.Add(Rule().Margin(8,compact?6:13,8,compact?6:13));
+            if(i==6)Utilities.Children.Add(Rule().Margin(8,compact?5:10,8,compact?5:10));
             var tab=new RadioButton{GroupName="tabs",Style=StyleOf("Nav"),Content=English&&compact&&i==4?"Restore":titles[i],Tag=FindResource(icons[i]+"Icon"),
-                IsChecked=i==page,Height=compact?40:45,FontSize=compact?(English?13.8:14.5):15,FontWeight=FontWeights.Normal,Margin=new(0,1,0,2)}.Named(navIds[i],titles[i]);
+                IsChecked=i==(page==12?4:page),Height=compact?31:41,FontSize=compact?(English?13.8:14.5):15,FontWeight=FontWeights.Normal,Margin=new(0,1,0,2)}.Named(navIds[i],titles[i]);
             int n=i;tab.Click+=(_,_)=>Navigate(n);
-            (i>=6?Utilities:Sidebar).Children.Add(tab);
+            (i is 6 or 11 or 7?Utilities:Sidebar).Children.Add(tab);
         }
-        Utilities.Children.Add(Txt("© 2026 EVEING",13,"Mute").Margin(14,compact?6:11,0,compact?12:23));
+        Utilities.Children.Add(Txt("© 2026 EVEING",13,"Mute").Margin(14,compact?5:10,0,compact?9:18));
     }
     void SetLanguage(bool english){
         if(English==english)return;
@@ -114,13 +141,16 @@ public partial class MainWindow : Window
         BuildSidebar();Render();
     }
     void Navigate(int n,bool hide=true){
-        if(job!=null)return;
-        if(Veil.IsVisible)CloseSheet();
+        if(Busy)return;
+        if(Veil.IsVisible){CloseSheet();if(Veil.IsVisible)return;}
+        if(page==1&&n!=1&&notifyLeave&&draft.Pending){LeaveDraft(()=>Navigate(n,hide));return;}
         if(hide)Foot.Visibility=Visibility.Collapsed;
         if(page==3&&n!=3){
             folderScan?.Cancel();
             if(pending!=null){foreach(var row in projects)row.Included=row.Available&&pending.GetValueOrDefault(row.PathName);pending=null;ProjectPlan.From(projects);}
         }
+        if(page==8&&n!=8)ResetChats();
+        if(prefs.Theme==0&&dark!=UseDark(0))ApplyTheme();
         page=n;BuildSidebar();Render();_=RefreshVerificationScope();
     }
     void Render(){
@@ -136,6 +166,11 @@ public partial class MainWindow : Window
             case 5:Keys();break;
             case 6:SettingsPage();break;
             case 7:About();break;
+            case 8:ChatsPage();break;
+            case 9:ArchivePage(false);break;
+            case 10:ArchivePage(true);break;
+            case 11:HelpPage();break;
+            case 12:MovePage();break;
         }
     }
     void Header(UIElement right,string? caption=null){
@@ -155,7 +190,7 @@ public partial class MainWindow : Window
     }
     async Task Reload(){
         if(job!=null)return;
-        folderScan?.Cancel();
+        folderScan?.Cancel();folderScan=null;projectBytes=null;sizeUnavailable=false;ResetChats();spaceUse=null;spaceAttempt=false;
         using var cts=new CancellationTokenSource();job=cts;Navigation.IsEnabled=Pages.IsEnabled=false;
         Foot.Visibility=Visibility.Collapsed;
         if(!loadedOnce){
@@ -199,13 +234,14 @@ public partial class MainWindow : Window
                     verification.Load(vault,versions,IsOpen);
                 }
             });
+            if(chosenVersion!=null&&!versions.Any(v=>v.Id==chosenVersion)){chosenVersion=null;needsExtraction=restoredFolder!=null||needsExtraction;restoredFolder=null;postflight=null;}
             if(bookId!=null&&versions.All(x=>x.Id!=bookId)){book=null;bookId=null;}
             if(page==1&&historyMode&&book==null&&versions.Count>0){
                 try{await OpenMemory(versions.First(),cts.Token);}
                 catch(Exception e){Notice(T("读取失败","Could not load memory"),Friendly(e),true);}
             }
         }finally{
-            job=null;Navigation.IsEnabled=Pages.IsEnabled=true;Render();
+            job=null;EnableWhenIdle();Render();
         }
         if(scanIssue!=null)Notice(T("部分来源无法读取","Some sources are unavailable"),scanIssue,true,ChangeSource,T("更改来源","Change source"));
     }
@@ -226,9 +262,12 @@ public partial class MainWindow : Window
         try{
             await Task.Run(()=>action(report,cts.Token),verifying?CancellationToken.None:cts.Token);
             Foot.Visibility=Visibility.Collapsed;return true;
-        }catch(OperationCanceledException){Notice(T("操作已取消","Cancelled"),T("原有版本已保留。","Existing versions are safe."));}
+        }catch(OperationCanceledException){
+            Notice(T("操作已取消","Cancelled"),T("原有版本已保留。","Existing versions are safe."));
+            FootTitle.Foreground=B("Amber");
+        }
         catch(Exception ex){Notice(T("未能完成操作","Could not complete this action"),Friendly(ex),true);}
-        finally{job=null;Navigation.IsEnabled=Pages.IsEnabled=true;Dismiss.Visibility=Visibility.Visible;FootAction.IsEnabled=true;}
+        finally{job=null;EnableWhenIdle();Dismiss.Visibility=Visibility.Visible;FootAction.IsEnabled=true;}
         return false;
     }
     void Notice(string title,string message,bool error=false,Action? action=null,string? label=null){
@@ -241,15 +280,23 @@ public partial class MainWindow : Window
     void DismissClick(object sender,RoutedEventArgs e)=>Foot.Visibility=Visibility.Collapsed;
     void FootClick(object sender,RoutedEventArgs e){
         if(job!=null){job.Cancel();FootAction.IsEnabled=false;return;}
+        if(Busy)return;
         Foot.Visibility=Visibility.Collapsed;footNext?.Invoke();
     }
     void Window_Closing(object? sender,CancelEventArgs e){
-        if(job!=null){e.Cancel=true;FootTitle.Text=T("请等操作结束，或先点取消。","Wait for the task to finish or cancel it first.");return;}
-        folderScan?.Cancel();DisposePackage();DisposeShare();
+        if(launching){e.Cancel=true;return;}
+        if(Busy){e.Cancel=true;FootTitle.Text=T("请等操作结束，或先点取消。","Wait for the task to finish or cancel it first.");return;}
+        if(cancelEdit!=null&&cancelEdit()){e.Cancel=true;return;}
+        if(Veil.IsVisible&&DialogButtons.Content!=null&&!allowExit&&unsavedPrompt){e.Cancel=true;return;}
+        if(!allowExit&&draft.Pending){
+            e.Cancel=true;LeaveDraft(()=>{allowExit=true;Dispatcher.BeginInvoke(new Action(Close));});return;
+        }
+        scheduleTimer?.Stop();if(hwnd!=null)hwnd.RemoveHook(DeviceMessage);
+        folderScan?.Cancel();DisposePackage();DisposeShare();DropDownload();
     }
     void OnKey(object sender,KeyEventArgs e){
         if(e.Key==Key.Escape&&Veil.IsVisible){CloseSheet();e.Handled=true;}
-        else if(e.Key==Key.F1&&job==null&&!Veil.IsVisible){Guide(page==1?1:page==4?2:0);e.Handled=true;}
+        else if(e.Key==Key.F1&&!Busy&&!Veil.IsVisible){Guide(page==1?1:page==4?2:0);e.Handled=true;}
     }
     IInputElement? lastFocus;
     void Sheet(string title,string icon,UIElement content,UIElement buttons,double width=682,Action? closed=null){
@@ -263,6 +310,8 @@ public partial class MainWindow : Window
     }
     void CloseSheet(){
         if(!Veil.IsVisible)return;
+        if(cancelEdit!=null&&cancelEdit())return;
+        cancelEdit=null;unsavedPrompt=false;
         Veil.Visibility=Visibility.Collapsed;Frame.IsEnabled=true;
         DialogHeading.Content=DialogBody.Content=DialogButtons.Content=null;
         var cb=sheetClosed;sheetClosed=null;cb?.Invoke();

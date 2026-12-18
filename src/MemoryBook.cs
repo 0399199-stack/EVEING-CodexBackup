@@ -7,7 +7,7 @@ namespace CodexVault;
 
 public record Evidence(string Stamp,string Title,string Day,List<Observation> Notes);
 public record Observation(int Category,string Scope,string Text);
-public sealed class MemoryBook
+public sealed partial class MemoryBook
 {
     public const string Dir="个人AI记忆库";
     public const string FileName="个人记忆索引.json";
@@ -111,7 +111,7 @@ public sealed class MemoryBook
     internal static MemoryBook Update(string stage,string historyDir,List<FileInfo> records,MemoryBook? old,
         Dictionary<string,string>? initial,CancellationToken ct,IProgress<Step> report,out int reused)
     {
-        var book=new MemoryBook{ Initial=old?.Initial??initial??[],Edits=new(old?.Edits??[]) };
+        var book=new MemoryBook{ Initial=old?.Initial??initial??[],Edits=new(old?.Edits??[]),Decisions=new(old?.Decisions??[]) };
         string state=Portable.DbName(Path.Combine(stage,Backup.DataDir),"state"), history=Portable.DbName(historyDir,"thread_history");
         if(state.Length==0)state=Portable.DbName(historyDir,"state");
         var metadata=new Dictionary<string,(string Title,bool Bot,string Updated)>(StringComparer.OrdinalIgnoreCase);
@@ -129,33 +129,43 @@ public sealed class MemoryBook
                     }
             }
         }catch(IOException){book.ParseWarnings++;}
-        Database? OpenHistory(){
-            try{return history!=""?new Database(history):null;}
-            catch(IOException){book.ParseWarnings++;return null;}
-        }
-        using var hist=OpenHistory();
-        bool useHistory=false;
-        try{useHistory=hist?.Table("thread_items")==true && hist.All("PRAGMA table_info(thread_items)").Count(c=>c[1] is "thread_id" or "item_type" or "item_json" or "rollout_ordinal")==4;}
-        catch(IOException){book.ParseWarnings++;}
+        using var hist=Portable.OpenHistory(history,()=>book.ParseWarnings++);
+        var background=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         reused=0;
         foreach(var file in records.OrderBy(x=>x.Name,StringComparer.Ordinal)){
             ct.ThrowIfCancellationRequested();
             string id=Portable.RecordId(file);
             var meta=metadata.GetValueOrDefault(id);
             if(meta.Bot)continue;
-            string stamp=$"7-{file.Length}-{file.LastWriteTimeUtc.Ticks}-{meta.Updated}-{useHistory}";
-            if(old!=null&&old.Sources.TryGetValue(id,out var existing)&&existing.Stamp==stamp){
-                book.Sources[id]=existing;reused++;continue;
-            }
-            var notes=new List<Observation>();int users=0;
+            string stamp="";
+            var notes=new List<Observation>();
             try {
-                if(useHistory&&metadata.ContainsKey(id)){
-                    foreach(var row in hist!.Rows($"SELECT item_json FROM thread_items WHERE item_type='userMessage' AND thread_id='{id}' ORDER BY rollout_ordinal")){
-                        using var item=JsonDocument.Parse(row[0]);
-                        Extract(Portable.Content(item.RootElement),notes);users++;
+                List<string> indexed=[];
+                if(hist!=null){
+                    foreach(var row in hist.Rows($"SELECT item_json FROM thread_items WHERE item_type='userMessage' AND thread_id='{id}' ORDER BY rollout_ordinal")){
+                        ct.ThrowIfCancellationRequested();
+                        try{
+                            using var item=JsonDocument.Parse(row[0]);
+                            string text=Portable.Content(item.RootElement);
+                            if(Portable.Visible(true,text))indexed.Add(text);
+                        }catch(JsonException){book.ParseWarnings++;}
                     }
                 }
-                if(users==0)Portable.ReadLog(file,(user,text)=>{if(user)Extract(text,notes);},ct);
+                var digest=Format.FileDigest(file.FullName,ct,FileShare.ReadWrite|FileShare.Delete);
+                stamp=$"10-{Convert.ToHexString(digest)}-{meta.Updated}-{Hash(JsonSerializer.Serialize(indexed))}";
+                if(old!=null&&old.Sources.TryGetValue(id,out var existing)&&existing.Stamp==stamp){
+                    book.Sources[id]=existing;reused++;continue;
+                }
+                var logged=new List<string>();
+                try{
+                    if(Portable.ReadLog(file,(user,text)=>{if(user&&Portable.Visible(true,text))logged.Add(text);},ct)){
+                        background.Add(id);book.Sources.Remove(id);continue;
+                    }
+                }catch(Exception e)when(e is IOException or JsonException or ZstdSharp.ZstdException or InvalidDataException){
+                    if(indexed.Count==0&&logged.Count==0)throw;
+                    book.ParseWarnings++;stamp="";
+                }
+                foreach(string text in indexed.Union(logged))Extract(text,notes);
             } catch(Exception e) when(e is IOException or JsonException or ZstdSharp.ZstdException or InvalidDataException){
                 book.ParseWarnings++;
                 if(old!=null&&old.Sources.TryGetValue(id,out var previous)){book.Sources[id]=previous;continue;}
@@ -166,13 +176,13 @@ public sealed class MemoryBook
             book.Sources[id]=new(stamp,title,day,notes.Distinct().ToList());
             if(book.Sources.Count%12==0)report.Report(new("更新个人 AI 记忆库",$"核对个人会话  {book.Sources.Count}  ·  复用 {reused} 份记录",.18));
         }
-        if(useHistory){
-            foreach(var row in hist!.Rows("SELECT DISTINCT thread_id FROM thread_items WHERE item_type='userMessage'")){
+        if(hist!=null){
+            foreach(var row in hist.Rows("SELECT DISTINCT thread_id FROM thread_items WHERE item_type='userMessage'")){
                 ct.ThrowIfCancellationRequested();
                 if(!Guid.TryParse(row[0],out var guid))continue;
                 string id=guid.ToString();
                 var meta=metadata.GetValueOrDefault(id);
-                if(meta.Bot||book.Sources.ContainsKey(id))continue;
+                if(meta.Bot||background.Contains(id)||book.Sources.ContainsKey(id))continue;
                 List<Observation> dbNotes=[];
                 foreach(var text in hist.Rows($"SELECT item_json FROM thread_items WHERE item_type='userMessage' AND thread_id='{id}' ORDER BY rollout_ordinal")){
                     try{using var json=JsonDocument.Parse(text[0]);Extract(Portable.Content(json.RootElement),dbNotes);}
@@ -191,14 +201,14 @@ public sealed class MemoryBook
                     string id=doc.RootElement.Text("session_id");
                     if(!Guid.TryParse(id,out var guid))continue;
                     id=guid.ToString();
-                    if(indexed.Contains(id)||metadata.GetValueOrDefault(id).Bot)continue;
+                    if(indexed.Contains(id)||background.Contains(id)||metadata.GetValueOrDefault(id).Bot)continue;
                     if(!book.Sources.TryGetValue(id,out var evidence))book.Sources[id]=evidence=new("","本地历史","",[]);
                     Extract(doc.RootElement.Text("text"),evidence.Notes);
                 }catch(JsonException){book.ParseWarnings++;}
             }
         }
         if(old!=null)foreach(var pair in old.Sources)
-            if(!book.Sources.ContainsKey(pair.Key)&&!metadata.GetValueOrDefault(pair.Key).Bot)book.Sources[pair.Key]=pair.Value;
+            if(!book.Sources.ContainsKey(pair.Key)&&!background.Contains(pair.Key)&&!metadata.GetValueOrDefault(pair.Key).Bot)book.Sources[pair.Key]=pair.Value;
         book.Compose(stage);
         book.Save(stage);
         return book;
@@ -207,7 +217,8 @@ public sealed class MemoryBook
     void Save(string stage)
     {
         if(BeforeEdits!=null)Pages=new(BeforeEdits);
-        BeforeEdits=Edits.Count==0?null:new(Pages);
+        BeforeEdits=Edits.Count==0&&Decisions.Count==0?null:new(Pages);
+        ReviewedPages();
         var brief=new StringBuilder();
         foreach(var group in Sections){
             if(!Edits.TryGetValue(group,out string? text))continue;
@@ -223,7 +234,7 @@ public sealed class MemoryBook
             int pos=hand.IndexOf("\n\n",StringComparison.Ordinal)+2;
             Pages[Sections[0]]=hand.Insert(pos,"## 我的修订（优先）\n\n"+brief.ToString().Replace("\r\n","\n").Trim()+"\n\n");
         }
-        ContentId=Hash(JsonSerializer.Serialize(Pages));
+        ContentId=Hash(JsonSerializer.Serialize(Pages)+(Decisions.Count==0?"":JsonSerializer.Serialize(Decisions)));
         string dest=Path.Combine(stage,Dir);
         Directory.CreateDirectory(dest);
         for(int i=0;i<Sections.Length;i++)
@@ -259,8 +270,9 @@ public sealed class MemoryBook
                 b[4].AppendLine("\n## 当前界面偏好 · 全局规则\n").AppendLine(look);
                 hand.AppendLine("\n**软件界面**  "+Clip(look,160));
             }
-            if(rules.Contains("简洁优先")&&rules.Contains("精准修改"))
-                hand.AppendLine("\n**开发**  先说假设和验证标准，复杂任务先列短计划。只改必要部分，复现问题、修复后再验证，说明未测项。");
+            var methods=rules.Split('\n').Where(line=>Regex.IsMatch(line,@"^\s*(?:#{1,4}|\d+[.、])\s*.{3,40}$"))
+                .Select(line=>Regex.Replace(line,@"^\s*(?:#{1,4}|\d+[.、])\s*","")).Take(5).ToArray();
+            if(methods.Length>0)hand.AppendLine("\n**全局规则要点**  "+string.Join("、",methods));
         }
         var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         b[9].AppendLine("\n## 本机识别到的自定义技能\n");
@@ -276,8 +288,11 @@ public sealed class MemoryBook
             }
         }
         Skills=names.Count;
-        if(names.Contains("impeccable")&&names.Contains("design-taste-frontend")&&File.Exists(agents)&&File.ReadAllText(agents).Contains("impeccable"))
-            hand.AppendLine("\n**界面流程**  使用 Taste 规划设计与布局，Impeccable 审查精修。能启动时看真实截图，列明没法验证的部分。");
+        if(names.Count>0&&File.Exists(agents)){
+            foreach(var line in Safe(File.ReadAllText(agents)).Split('\n').Where(x=>x.Contains('$')&&
+                Regex.Matches(x,@"\$([\w-]+)").Any(m=>names.Contains(m.Groups[1].Value))).Take(2))
+                hand.AppendLine("\n**技能使用规则**  "+Clip(line,160));
+        }
         string[] summaries=["memories_v2","memories"];
         var written=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach(string v in summaries){

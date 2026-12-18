@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <Version>1.2.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
@@ -9,9 +11,9 @@
   <ItemGroup>
     <Using Include="System.IO" />
     <Using Include="CodexVault.L" Static="true" />
-    <Compile Remove="SmokeUi.cs"/>
-    <Compile Include="../src/Projects.cs;../src/Settings.cs;../src/Verification.cs;../src/Skills.cs;../src/SkillShare.cs;../src/Localize.cs" />
-    <Compile Include="../src/Restic.cs;../src/Portable.cs;../src/Database.cs;../src/Backup.cs;../src/MemoryBook.cs;../src/Restore.cs" />
+    <Compile Remove="SmokeUi.cs;WindowCases.cs"/>
+    <Compile Include="../src/Projects.cs;../src/Settings.cs;../src/Verification.cs;../src/Storage.cs;../src/Transfer.cs;../src/Automatic.cs;../src/Review.cs;../src/Updates.cs;../src/ReleaseSource.cs;../src/Skills.cs;../src/SkillShare.cs;../src/SkillHistory.cs;../src/Localize.cs" />
+    <Compile Include="../src/Restic.cs;../src/Portable.cs;../src/Chats.cs;../src/Database.cs;../src/Backup.cs;../src/MemoryBook.cs;../src/Restore.cs" />
     <EmbeddedResource Include="..\third-party\restic-0.20.0-win64.zip" LogicalName="restic.zip"/>
     <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
   </ItemGroup>

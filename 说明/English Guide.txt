@@ -1,4 +1,4 @@
-﻿Codex Backup Assistant 1.1.1    |    Windows x64
+Codex Backup Assistant 1.2.0    |    Windows x64
 © 2026 EVEING    0399199@gmail.com
 
 Start here
@@ -11,11 +11,11 @@ Back up this PC
 2. Pick a writable local backup folder. An E drive is optional. Prefer a separate physical disk. If you have a version 1.0 archive, open the original folder containing Vault to continue its history.
 3. Projects are listed by path until you select their files. Select all available projects or filter by name or path. Bulk operations apply to the current results. Use Skipped to inspect unavailable folders. Review nested selections, size and remaining space, then confirm. Common credential files, .git, node_modules, links, offline files and known backup or key folders are skipped. Keep separate copies of repository history and other excluded items.
 4. Select Create my backup. Save the recovery key outside the archive and store it separately. Losing both the key and access to your original Windows profile can lock you out permanently.
-5. Run future backups against the same archive for incremental storage. In Restore & Migrate, run Verify archive before moving to another computer. Check any warnings about skipped sources. Verification covers stored data, not missing files.
+5. Run future backups against the same archive for incremental storage. Each run reads the selected files again to catch edits with unchanged sizes and timestamps. Deduplication stores changed blocks. Allow extra time for large projects. After upgrading from an older build, create a fresh backup. In Restore & Migrate, run Verify archive before moving to another computer. Check any warnings about skipped sources. Verification covers stored data, not missing files.
 
 Find your recovery key
 
-Use Recovery Key in the sidebar or on the overview, even before selecting an archive. Use Open backup to return to an existing archive. You can also select the folder containing Vault. If it is unlocked on this PC, save another copy of the same key using a new filename. No key is reset. Keep it on a separate safe device. The app remembers the last folder used for that archive, never the key text in preferences. A possible key folder is a directory hint only. Confirm you still have the correct key file.
+Use Recovery Key in the sidebar or on the overview, even before selecting an archive. Use Open backup to return to an existing archive. You can also select the folder containing Vault. If it is unlocked on this PC, save another copy of the same key using a new filename. No key is reset. Keep it on a separate safe device. The app remembers the last folder used for that archive, never the key text in preferences. A possible key folder is a directory hint only. Use Verify my key to independently test the actual file even on an unlocked device. The app does not change device unlock settings. Check again after restarting or replacing the file. Save another copy keeps the original key valid.
 
 Archive health
 
@@ -35,14 +35,37 @@ Local preview works even with the original backup drive disconnected. Save edite
 
 Skills
 
-Review personal, project and managed skills. Install only trusted skills from a local folder, ZIP, public GitHub repository or a full backup containing skills. The GitHub option connects only after you request a download. Check the destination, name, files and scripts before confirming. The installer does not run scripts or overwrite conflicting skills. Check availability inside Codex after installation. A skill may execute instructions or scripts when used later.
+Review personal, project and managed skills. Install only trusted skills from a local folder, ZIP, public GitHub repository or a full backup containing skills. The GitHub option connects only after you request a download. Check the destination, name, files and scripts before confirming. The installer never runs scripts. Conflicts default to Skip. Compare files, then explicitly choose whether to retain the previous copy and update. Managed items are read-only. Use Versions for local rollbacks. The .eveing-skill-history folder stores local copies. Disable renames SKILL.md to SKILL.md.eveing-disabled and Enable reverses this change. Dependency hints are suggestions. Check availability inside Codex after installation. A skill may execute instructions or scripts when used later.
 
 Export skills without a backup
 
 In Skills, select a personal or project skill, then Export skills. The current skill is preselected. Use Choose skills to select more or all. Built-in, managed and invalid skills are unavailable for export. Export identical names separately.
 Check Included, Skipped and Check before choosing Save ZIP. Common credential files, private folders, caches and nested skills are excluded. Likely key material stops export. Review paths, addresses, examples and binary content manually. Automated checks can miss sensitive content. Only share files you are allowed to distribute. ZIP files are unencrypted and limited to 128 MiB compressed and 256 MiB expanded. The assistant does not run scripts during export.
-On the recipient's PC, open Skills → Install skill → ZIP file and choose the skill ZIP directly. For a package with several skills, choose and review one at a time. A backup archive or recovery key is not needed.
+On the recipient's PC, open Skills → Install skill → ZIP file and choose the skill ZIP directly. For a collection, use Select multiple to review and install the skills you want. A backup archive or recovery key is not needed.
 
 Privacy
 
 The app retrieves local data and never uploads your backups. Files or chat messages may still contain private text. Inspect anything you choose to share. To share the app, send the original distribution ZIP. Keep recovery keys, memory exports, archives and preferences private. Per-user settings are stored in %LOCALAPPDATA%\EVEING\CodexBackup\preferences.json.
+
+New in 1.2
+
+Chats
+Use Chats to read local logs or select a full backup. Filter by project, date, archive status and account. Short account labels come from creator metadata. An unconfirmed chat is not attributed to the current sign-in. Filters affect browsing and export only. A single backup may include several sign-ins. Legacy versions may lack metadata. “Sources differ” means the database and the log each contain additional messages. One continuous sequence is shown. Memory candidates can come from both sources. Individual JSON log lines larger than 4 MiB after skipping inline images may be marked partial. The original logs are backed up as files. Raw file counts include background jobs. Readable conversations require both user input and replies. Search and export individual or selected transcripts to a private location. Exported copies can contain private data.
+
+Memory review
+Review candidates, mark important items, limit preferences to a project, follow sources, check possible conflicts and compare versions. Identical entries are grouped. Ignoring does not erase old copies or chat history. Save each edit. Local drafts are protected by Windows for the current user, source and archive. Include pending changes when backing up. An offline preview may lack decisions from a disconnected archive. Check the full or brief handoff before manually sharing it. Automated checks can miss personal details.
+
+History and storage
+Protect versions manually. Storage shows archive file sizes, estimated savings and a cleanup preview. The newest version, the newest full backup and protected versions are excluded. Counts and estimates can differ from disk allocation. Manual cleanup requires two confirmations and cannot be undone. Keep an independent verified backup. Nothing expires automatically.
+
+Moving to a new computer
+Keep all files in the full extraction intact until import. The wizard checks their contents again. If you edited the files, selected a different version or used an older build without a content receipt, extract the original snapshot again with this version.
+Open Restore & Migrate and use the move wizard. On the original PC, check project selection, create a backup and verify it, save a key, test that copy and create a checklist. Move the complete archive and store the key separately. Verify on the new PC. Select the same full version and extract to a private folder. Recheck counts, then open a few files. Older backups may not have all counts. Only a clean default profile is eligible for direct import. Project folders remain separate. Select another version and extract again if you change your mind.
+
+Preferences
+Choose System, Light or Dark, and preview redacted diagnostics under Settings. Diagnostics are saved only on request. Open Schedule after a manual full backup and key export. Automatic backups default off and require the app to be running. Choose a local daily or weekly time, first launch after boot, or an observed disconnect and reconnect of the same archive drive. Optional Windows sign-in launch requires confirmation. A changed drive letter or scope needs review. The app can signal errors in the window and remind you of overdue backups. Check history and back up manually after failures.
+
+Updates
+Select the blue repository link in About or the update panel to open https://github.com/0399199-stack/EVEING-CodexBackup in your default browser.
+
+To check releases, open Settings or About, then choose Updates and Check for updates. The app checks https://github.com/0399199-stack/EVEING-CodexBackup/releases for official stable releases. Automatic checks on launch are optional and off by default. See Releases for the latest public version. If your installed version is newer than the published stable release, no downgrade is offered. Public GitHub requests do not contain your archives. The RSA 4096 release verification key is built in. Confirm the download. A signed manifest, ZIP and program hashes are required before installing into a new folder. Keep the old version for rollback. Recheck any sign-in launch setting after changing the app location. The release manifest and Windows code signing are separate. The author signs the official update manifest separately. This executable has no Windows Authenticode signature. Application source is licensed under MIT. See 第三方许可.txt for the license and third-party notices.

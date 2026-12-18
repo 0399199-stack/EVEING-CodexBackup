@@ -1,54 +1,38 @@
-# Codex 备份助手 · Codex Backup Assistant
+# Codex 备份助手
 
-**简体中文** · [English](README.en.md)　｜　Windows x64 · v1.1.1 · MIT
+[English](README.en.md) · [下载最新稳定版](https://github.com/0399199-stack/EVEING-CodexBackup/releases/latest)
 
-在 Windows 上备份 Codex 本机聊天、归档、记忆、技能和选中的项目。可离线备份，支持简体中文和 English。
+Windows x64 便携工具，使用 .NET 10 WPF。界面支持简体中文与 English。软件由 EVEING 独立制作，与 OpenAI 无隶属关系。
 
-**[下载免安装版 / Download for Windows](https://github.com/0399199-stack/EVEING-CodexBackup/releases/download/v1.1.1/CodexBackup-1.1.1-win-x64.zip)** · [发行说明与校验文件](https://github.com/0399199-stack/EVEING-CodexBackup/releases/tag/v1.1.1) · [快速入门](说明/先读我.txt)
+## 开始使用
 
-## 第一次使用
+1. 解压 Windows 分享包，双击 `Codex备份助手.exe`。在本机核对 Codex 来源。如果资料不对，先到设置更改来源。
+2. 选择独立备份位置，按需勾选工程，再创建备份。保持备份盘连接。
+3. 进入「备份钥匙」另存文件并单独验证。再进行完整校验，抽查提取结果。
+4. 换电脑时打开「恢复与迁移 → 换机向导」。换 Codex 账号时先在个人 AI 记忆库核对交接说明，再发给新账号的对话。
 
-1. 完整解压下载的 ZIP，双击 `Codex备份助手.exe`。请使用平时运行 Codex 的 Windows 用户。无需安装 .NET SDK。
-2. 在首页核对当前用户的 Codex 资料，选择备份位置。**项目默认只保存路径**。需要源文件和素材时，先到「项目工程」勾选目录，检查跳过的项目。
-3. 点「创建我的备份」。完成后进入「备份钥匙」另存恢复钥匙，放在备份库以外的安全位置。下次使用同一个库即可增量保存。
-4. 换机前打开「恢复与迁移」做完整校验，再试着提取一份资料。把含 `Vault` 的整个备份文件夹带到新电脑，恢复钥匙分开保管。确认资料可用后再处理旧电脑。
+备份在本地加密存放，支持增量、版本保护、手动清理及可选的定时备份。提取结果、技能 ZIP 和导出的聊天、记忆文档是明文。自动筛查无法识别全部隐私。
 
-## 适用场景
+增量备份会重新读取所选文件，按内容去重。即使长度与修改时间未变，也能保存新的内容。大文件较多时请预留时间。新电脑导入前要保留完整的提取目录。已改动文件或旧版提取目录缺少内容校验记录时，请用当前版本从原库重新提取。
 
-| 你想做什么 | 从这里开始 |
-| --- | --- |
-| 确认历史版本能否读取 | 「备份概览」查看备份健康和完整校验报告 |
-| 查找旧对话或归档 | 「恢复与迁移」提取聊天资料，打开「聊天索引.txt」 |
-| 换 Codex 账号 | 在「个人 AI 记忆库」核对并复制交接说明，发到新账号的新对话 |
-| 分享自己的技能 | 在「技能管理」中选一个或多个技能，检查文件清单后再导出 |
-| 新电脑已有 Codex 资料 | 提取到独立文件夹逐项核对。只有尚未创建默认 Codex 资料和个人技能目录时，才可自动导入 |
+聊天中心可搜索本机和完整备份。按账号过滤取决于创建者元数据，不会改变整库备份范围。后台日志不会计作有问答的个人对话。无法识别的归属会标为待确认。日志和数据库各有额外消息时标为“来源有差异”，显示一份连续记录。记忆候选会参考两边的反馈。
 
-## 数据与隐私
+个人 AI 记忆库使用本地规则整理候选项，支持核对、修订、忽略、版本比较和导出。移交说明用于向新会话提供背景。程序不迁移登录状态，不写入云端记忆，也无法保证侧栏完全还原。
 
-备份在本地加密保存。导出的聊天、记忆文档、技能包和恢复文件是明文。分享前请复查敏感内容。不要将备份、钥匙、登录资料或真实聊天附在 Issue 中。
+技能可独立导出，支持合集安装、检查差异和保留旧版。只安装可信内容。安装器不运行脚本。后续在 Codex 中使用技能可能执行其指令。
 
-本工具读取当前 Windows 用户可访问的本地资料。同一用户可能存有多个账号的历史。账号交接仅给新对话提供背景，无法合并账号、登录状态或云端记忆。主动获取 GitHub 技能时会联网。
+## 使用说明与工程
 
-## 下载与验证
+- [快速入门](说明/先读我.txt) · [完整说明](说明/使用说明.txt) · [English guide](说明/English%20Guide.txt)
+- [构建与测试](构建说明.txt) · [更新记录](CHANGELOG.md) · [发布与验证](RELEASING.md)
+- [第三方许可](第三方许可.txt) · [MIT 许可证](LICENSE) · [授权范围](LICENSE-CHOICE.md)
 
-1.1.1 是 Windows x64 便携版，未做 Windows Authenticode 代码签名。此版没有内置更新入口，升级时请手动下载 [Releases](https://github.com/0399199-stack/EVEING-CodexBackup/releases) 中的程序包。GitHub 自动生成的 Source code 压缩包供开发者使用。
+## 更新与许可
 
-下载同一版本的 `SHA256SUMS.txt`，在下载目录运行 PowerShell 命令并核对 ZIP 的摘要。
+1.2.0 已接入 [官方 GitHub Releases](https://github.com/0399199-stack/EVEING-CodexBackup/releases)。以 Releases 页面所列版本为准。可在「设置」或「关于与版权」点「查看更新 → 检查更新」。点击关于页或更新窗口的蓝色地址，可在默认浏览器打开[仓库主页](https://github.com/0399199-stack/EVEING-CodexBackup)。已安装版本较高时显示差异，不提供降级。
 
-```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\CodexBackup-1.1.1-win-x64.zip
-```
+程序内置[发行公钥](release-public.pem)。更新须通过签名清单、软件包和程序摘要校验，确认后才安装到新目录。便携程序没有 Windows 代码签名。正式更新清单由作者单独签发。检查更新及主动获取 GitHub 技能会访问网络。自动备份、登录启动、启动检查和备份后自动完整校验默认关闭。
 
-发行清单 `release-manifest.json` 记录软件包和 EXE 的 SHA-256。可用独立核对过的 [发行公钥](release-public.pem) 验证 `release-manifest.sig`。签名算法为 RSA-PSS / SHA-256。公钥指纹按 SubjectPublicKeyInfo 的 DER 字节计算。
-
-```text
-3F48EFD75B70C3D8BCA6A536954229E7992DF6E887451AC5925AB9EC5AF920DA
-```
-
-## 开发与许可
-
-使用 Windows x64、.NET SDK 10 和 PowerShell 构建。详见 [构建与测试](构建说明.txt) 和 [使用说明](说明/使用说明.txt)。
+应用源码使用 [MIT](LICENSE) 许可。请勿将实际备份、恢复钥匙、签名私钥、配置、日志或测试目录放入仓库。
 
 © 2026 EVEING · 0399199@gmail.com
-
-应用源码按 [MIT](LICENSE) 许可发布。第三方组件及其许可见 [第三方声明](第三方许可.txt)。本项目由 EVEING 独立开发，与 OpenAI 无隶属关系。

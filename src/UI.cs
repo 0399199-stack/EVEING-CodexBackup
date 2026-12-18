@@ -73,7 +73,7 @@ public partial class MainWindow
     static FrameworkElement Glyph(string key,double size=19,string color="Blue")
         =>new System.Windows.Shapes.Path{Style=StyleOf("LineIcon"),Data=(Geometry)Application.Current.FindResource(key+"Icon"),
             Width=size,Height=size,Stroke=B(color),StrokeThickness=size<16?1.45:1.65};
-    static Border Badge(string key,string bg="#E9F1FF",string fg="Blue",double side=35)
+    static Border Badge(string key,string bg="HintBlue",string fg="Blue",double side=35)
         =>Box(Glyph(key,side*.54,fg),bg,0,side*.24).Size(side,side);
     static readonly Dictionary<string,BitmapSource> ArtCache=[];
     static Image Art(int id,double width,double height){
@@ -108,10 +108,10 @@ public partial class MainWindow
         for(int i=0;i<labels.Length;i++){
             int tab=i;var b=Btn(labels[i],()=>select(tab),"Link",null,prefix+i);
             b.MinHeight=34;b.Padding=new Thickness(11,4,11,4);b.FontWeight=FontWeights.Normal;
-            b.Foreground=B(i==selected?"Blue":"Mute");b.Background=B(i==selected?"#FFFFFF":"#00000000");
-            b.BorderBrush=B(i==selected?"#DAE4F2":"#00000000");g.Children.Add(b);
+            b.Foreground=B(i==selected?"Blue":"Mute");b.Background=B(i==selected?"Panel":"#00000000");
+            b.BorderBrush=B(i==selected?"Edge":"#00000000");g.Children.Add(b);
         }
-        return Box(g,"#EAF0F8",3,10);
+        var track=Box(g,"Track",3,10);track.VerticalAlignment=VerticalAlignment.Center;return track;
     }
     FrameworkElement Tabs(string[] labels,int selected,Action<int> select,string prefix){
         var panel=Line();
@@ -138,7 +138,7 @@ public partial class MainWindow
     static ComboBox Choices<TItem>(IEnumerable<TItem> items,int index,string id,string label){
         return new ComboBox{ItemsSource=items.ToList(),SelectedIndex=index,MinHeight=39}.Named(id,label);
     }
-    static FrameworkElement DataRow(string icon,string title,UIElement end,string? note=null,string bg="#EBF3FF",string fg="Blue"){
+    static FrameworkElement DataRow(string icon,string title,UIElement end,string? note=null,string bg="HintBlue",string fg="Blue"){
         var left=Stack(Txt(title,15,"Ink"));
         if(note!=null)left.Children.Add(Txt(note,13,"Mute",false,true).Margin(t:3));
         left.VerticalAlignment=VerticalAlignment.Center;

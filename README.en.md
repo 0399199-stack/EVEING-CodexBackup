@@ -1,61 +1,29 @@
-# Codex Backup Assistant · Codex 备份助手
+# Codex Backup Assistant
 
-[简体中文](README.md) · **English**　｜　Windows x64 · v1.1.1 · MIT
+[简体中文](README.md) · [Download the latest stable release](https://github.com/0399199-stack/EVEING-CodexBackup/releases/latest)
 
-Back up local Codex chats, archived conversations, memory files, skills and selected projects. The portable Windows app supports offline backups, English and Simplified Chinese.
+Codex Backup Assistant is an independent, portable Windows x64 utility by EVEING. Extract the Windows ZIP and run `Codex备份助手.exe` as your usual Windows user. Switch to English in Settings. Review your local Codex data, select any project files you need, then back up to a separate location. Save the recovery key separately and verify that exact copy before moving to another PC.
 
-**[Download for Windows / 下载免安装版](https://github.com/0399199-stack/EVEING-CodexBackup/releases/download/v1.1.1/CodexBackup-1.1.1-win-x64.zip)** · [Release notes and checksums](https://github.com/0399199-stack/EVEING-CodexBackup/releases/tag/v1.1.1) · [User guide](说明/English%20Guide.txt)
+Use Chat history to browse or export conversations. Review personal preferences before sharing a handoff with a new Codex account. Exports are readable files. The utility cannot move login sessions or write to cloud memory.
 
-## Your first backup
+## Check before moving
 
-1. Extract the whole ZIP. Run `Codex备份助手.exe` with the Windows account you use for Codex. No separate .NET installation is needed. Close the guide, select **简体中文** at the top right and switch to **English**. You can also use **设置 → English**.
-2. Review the source and choose a local backup folder. **Projects are listed by path until you select their files.** Select the project folders you need and review the skipped items.
-3. Select **Create my backup**. Open **Recovery Key** and save a copy of the key separately from your archive. Reuse the same archive for incremental backups.
-4. Before changing computers, run **Verify archive** under **Restore & Migrate** and try extracting a sample. Transfer the entire folder containing `Vault`. Keep your key separate and retain the originals until you have checked the new PC.
+- Backups are encrypted locally. Explicitly select project folders to include their contents. Repeat backups reread files and store changed blocks, even when an edit preserves the file size and timestamp. Budget extra time for large archives.
+- Save the recovery key on a separate device. Test the saved copy under Recovery Key and verify the full archive. Check the latest extraction before retiring the old PC.
+- Extract a full version into a new folder. Keep that folder intact until import. After editing files or upgrading from a build without content checks, extract again. Automatic import requires an empty default Codex profile.
+- Chat logs and indexes can differ. A readable transcript shows one sequence. The memory review can include feedback unique to either source. Oversized individual text records can appear as partial. Keep the original archive.
+- Chat, skill and memory exports can contain private information. Review each one before sharing. The tool does not run imported skill scripts. Only install skills you trust.
 
-## Common tasks
+## Updates and build
 
-| Goal | Where to go |
-| --- | --- |
-| Check your backups | Review archive health and verification reports on the overview. |
-| Read old or archived conversations | Extract chats in Restore & Migrate and open `聊天索引.txt`, the chat index. |
-| Switch Codex accounts | Review your handoff in AI Memory. Copy the text into a new conversation on the other account. |
-| Share skills | Select one or more skills, review the file list, then export a ZIP. |
-| Restore onto a PC already running Codex | Extract to a new folder for comparison. Automatic import requires that the default Codex data and personal skills directories do not yet exist. |
+Codex Backup Assistant is an independent, portable Windows x64 utility by EVEING. Extract the Windows ZIP and run `Codex备份助手.exe` as your usual Windows user. Switch to English in Settings. Review your local Codex data, select any project files you need, then back up to a separate location. Save the recovery key separately and verify that exact copy before moving to another PC.
 
-## Data and privacy
+Use Chat history to browse or export conversations. Review personal preferences before sharing a handoff with a new Codex account. Exports are readable files. The utility cannot move login sessions or write to cloud memory.
 
-Backups are encrypted locally. Exported documents, extracted data and shared skill ZIPs are readable files. Review them before sharing. Never post backups, recovery keys, credentials or private conversations in an issue.
+Version 1.2.0 checks [official stable releases](https://github.com/0399199-stack/EVEING-CodexBackup/releases) on request. See the [latest public release](https://github.com/0399199-stack/EVEING-CodexBackup/releases/latest) for downloads. Newer local builds do not downgrade. Select the blue GitHub link in About or the update panel to open the repository in your default browser. Update manifests require a signature matching the embedded release key. The portable executable does not have a Windows Authenticode signature. Scheduled backups, launch checks and automatic full verification are off by default.
 
-The app reads local files available to the current Windows user. One Windows profile can contain records from multiple sign-ins. A handoff gives context to a new conversation. It cannot merge accounts, sign-ins or cloud memories. Fetching a skill from GitHub uses the network.
+[English guide](说明/English%20Guide.txt) · [MIT license](LICENSE) · [Third-party notices](第三方许可.txt). Build and test on Windows with the pinned .NET SDK and PowerShell 7.4 or later using `./tools/Test-Local.ps1` and `./tools/Build-Release.ps1`. Keep personal data and signing secrets out of the repository.
 
-## Download and verification
-
-Version 1.1.1 has no built-in updater. Download later versions manually from [Releases](https://github.com/0399199-stack/EVEING-CodexBackup/releases). Use the Windows ZIP to run the app. GitHub’s source archives are for developers.
-
-Download `SHA256SUMS.txt` from the same release. Run the following command in PowerShell and compare the ZIP digest.
-
-```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\CodexBackup-1.1.1-win-x64.zip
-```
-
-The [release public key](release-public.pem) verifies the RSA-PSS / SHA-256 signature in `release-manifest.sig` over the exact bytes of `release-manifest.json`. The manifest contains the hashes of both the ZIP and the executable. The Windows executable has no Authenticode signature. Check the following SHA-256 fingerprint of the DER SubjectPublicKeyInfo independently before trusting the key.
-
-```text
-3F48EFD75B70C3D8BCA6A536954229E7992DF6E887451AC5925AB9EC5AF920DA
-```
-
-## Build and license
-
-Run these commands from the repository root using PowerShell on Windows x64 with the .NET 10 SDK. The first build restores dependencies from NuGet.
-
-```powershell
-dotnet publish src/CodexVault.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:VerifyUI=false -p:IncludeSourceRevisionInInformationalVersion=false -o dist/publish
-dotnet run --project qa -c Release
-```
-
-The executable is `dist/publish/CodexVault.exe`. The QA project creates synthetic data in its working directory. See the [Chinese build notes](构建说明.txt) for additional tests.
+[Release procedure](RELEASING.md) · [Change log](CHANGELOG.md) · [Public verification key](release-public.pem)
 
 © 2026 EVEING · 0399199@gmail.com
-
-Application source is available under the [MIT License](LICENSE). Dependencies retain their own [third-party licenses](第三方许可.txt). EVEING develops this project independently and is unaffiliated with OpenAI.

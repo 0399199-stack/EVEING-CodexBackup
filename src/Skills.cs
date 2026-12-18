@@ -10,10 +10,12 @@ namespace CodexVault;
 public enum SkillScope { Personal, Project, Managed }
 public record Skill(string Name,string Description,string Folder,SkillScope Scope,bool Valid)
 {
+    public const string Paused="SKILL.md.eveing-disabled";
+    public bool Disabled {get;init;}
     public string Id=>Path.GetFileName(Folder);
     public string Title=>L.English?Name:Id switch {
-        "girl-group-mv"=>"女团 MV","club-poster-studio"=>"俱乐部海报","design-taste-frontend"=>"界面设计",
-        "impeccable"=>"界面审查","poster-art-director"=>"海报艺术指导","apple-design"=>"苹果设计规范",
+        _ when Id.EndsWith("-mv",StringComparison.OrdinalIgnoreCase)=>"音乐短片",
+        _ when Id.Contains("poster",StringComparison.OrdinalIgnoreCase)=>"海报设计",
         "skill-installer"=>"技能安装器","skill-creator"=>"技能创建","openai-docs"=>"OpenAI 文档","imagegen"=>"图片生成",_=>Name};
     public override string ToString()=>Title+"   ·   "+Id;
 
@@ -30,6 +32,8 @@ public record Skill(string Name,string Description,string Folder,SkillScope Scop
     {
         path=Format.Full(path);Format.NoLinks(path);
         string file=Path.Combine(path,"SKILL.md");
+        bool disabled=!File.Exists(file)&&kind!=SkillScope.Managed&&File.Exists(Path.Combine(path,Paused));
+        if(disabled)file=Path.Combine(path,Paused);
         if(!File.Exists(file))throw new IOException("未找到 SKILL.md。请选择技能文件夹。");
         var f=new FileInfo(file);
         if(f.Attributes.HasFlag(FileAttributes.ReparsePoint)||f.Length>2*1024*1024)throw new IOException("技能说明文件过大或为链接。");
@@ -38,7 +42,7 @@ public record Skill(string Name,string Description,string Folder,SkillScope Scop
         var meta=end>1?lines[1..end]:[];
         string name=Field(meta,"name"),desc=Field(meta,"description");
         bool valid=Regex.IsMatch(name,@"^[a-z0-9]+(?:-[a-z0-9]+)*$")&&name.Length<=64&&desc.Length is >=1 and <=1024;
-        return new(name==""?Path.GetFileName(path):name,desc,path,kind,valid);
+        return new(name==""?Path.GetFileName(path):name,desc,path,kind,valid){Disabled=disabled};
     }
     public static string[] UserRoots(Sources src)=>[src.Agents,Path.Combine(src.Home,"skills")];
     public static string ProjectRoot(string path)=>Path.Combine(path,".agents","skills");
@@ -52,7 +56,7 @@ public record Skill(string Name,string Description,string Folder,SkillScope Scop
                 Format.NoLinks(folder);
                 foreach(var sub in new DirectoryInfo(folder).EnumerateDirectories()){
                     if(sub.Name.StartsWith('.')||sub.Attributes.HasFlag(FileAttributes.ReparsePoint))continue;
-                    if(!File.Exists(Path.Combine(sub.FullName,"SKILL.md")))continue;
+                    if(!File.Exists(Path.Combine(sub.FullName,"SKILL.md"))&&(kind==SkillScope.Managed||!File.Exists(Path.Combine(sub.FullName,Paused))))continue;
                     try{result.Add(Inspect(sub.FullName,kind));}
                     catch(Exception e)when(e is IOException or UnauthorizedAccessException){ }
                 }
@@ -159,7 +163,7 @@ public record Skill(string Name,string Description,string Folder,SkillScope Scop
     {
         var request=Github(address,reference,sub);
         using var client=new HttpClient(new HttpClientHandler {AllowAutoRedirect=false,UseCookies=false,UseDefaultCredentials=false}){Timeout=TimeSpan.FromSeconds(60)};
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("CodexBackup/1.1");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("CodexBackup/1.2");
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromMinutes(2));
         using var response=await client.GetAsync(request.Download,HttpCompletionOption.ResponseHeadersRead,timeout.Token);
         if(response.StatusCode!=HttpStatusCode.OK)throw new IOException("无法下载公开仓库。请检查地址和版本，或改用 ZIP。");
@@ -219,6 +223,7 @@ public record Skill(string Name,string Description,string Folder,SkillScope Scop
 public sealed class SkillInstall
 {
     public Skill Candidate {get;}
+    internal SkillRevision? Rollback {get;set;}
     public IReadOnlyList<string> Files {get;}
     readonly string staged;
     public bool Scripts=>Files.Any(IsScript);
@@ -226,7 +231,7 @@ public sealed class SkillInstall
         Regex.IsMatch(f,@"(?i)\.(ps1|exe|dll|bat|vbs|cmd|sh|js|mjs|py|rb|pl|ts|jar|msi|com|lnk)$");
     public SkillInstall(Skill source,string work,CancellationToken token)
     {
-        if(!source.Valid||source.Scope==SkillScope.Managed)throw new IOException("请检查 SKILL.md 中的 name 和 description。");
+        if(!source.Valid||source.Disabled||source.Scope==SkillScope.Managed)throw new IOException("请检查 SKILL.md 中的 name 和 description。");
         staged=Path.Combine(work,"checked-"+Guid.NewGuid().ToString("N"));
         Files=Skill.FilesOf(source.Folder,true);
         foreach(string relative in Files){
@@ -259,7 +264,10 @@ public sealed class SkillInstall
         token.ThrowIfCancellationRequested();
         if(project!=null&&(!Settings.LocalPath(project)||!Directory.Exists(project)))throw new IOException("请先选择目标工程。");
         if(Conflict(sources,project))throw new IOException("已存在同名技能，未覆盖任何文件。");
-        string target=Target(sources,project),parent=Path.GetDirectoryName(target)!;
+        return CopyInto(Target(sources,project),token);
+    }
+    internal string CopyInto(string target,CancellationToken token){
+        string parent=Path.GetDirectoryName(target)!;
         if(!Settings.LocalPath(target)||!Destinations.Ready(target))throw new IOException("目标磁盘不可用。");
         Format.NoLinks(target);
         Directory.CreateDirectory(parent);

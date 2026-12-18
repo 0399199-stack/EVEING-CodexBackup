@@ -47,10 +47,8 @@ public sealed class Restore(Vault vault)
                 }
                 if(output.Length!=entry.Length)throw new InvalidDataException("文件内容不完整。");
             }
-            using(var fileCheck=File.OpenRead(file)){
-                if(!CryptographicOperations.FixedTimeEquals(hash.GetHashAndReset(),SHA256.HashData(fileCheck)))
-                    throw new InvalidDataException("恢复文件回读校验未通过。");
-            }
+            if(!CryptographicOperations.FixedTimeEquals(hash.GetHashAndReset(),Format.FileDigest(file,ct)))
+                throw new InvalidDataException("恢复文件回读校验未通过。");
             File.SetLastWriteTimeUtc(file,entry.ModificationTime.UtcDateTime);
         }
         if(take==Take.Everything && (count!=version.Files||sum!=version.Bytes))throw new InvalidDataException($"备份清单与实际恢复数量不同。读取 {count} / {version.Files} 个文件。");
@@ -66,7 +64,7 @@ public sealed class Restore(Vault vault)
     }
     static string RestoredPath(string root,string old)
     {
-        if(!Regex.IsMatch(old,@"^[A-Za-z]:\\")||old.Contains(".."))throw new InvalidDataException("备份目录格式异常。");
+        if(!Regex.IsMatch(old,@"^[A-Za-z]:\\")||old[3..].Split('\\').Any(s=>s is "" or "." or ".."||s.Contains('/')||s.Contains(':')||s.EndsWith('.')||s.EndsWith(' ')))throw new InvalidDataException("备份目录格式异常。");
         string path=Path.Combine(root,old[..1],old[3..]);
         if(!Format.Within(path,root))throw new InvalidDataException("还原路径超出目标。");
         return path;
@@ -108,7 +106,7 @@ public sealed class Restore(Vault vault)
                 foreach(string sub in new[]{"sessions","archived_sessions","generated_images","attachments"})
                     Merge(Path.Combine(original,sub),Path.Combine(clean,sub));
                 var inventory=Inventory.Scan(new Sources(Path.Combine(bundle,Backup.ProfileDir),clean));
-                if(inventory.Sessions.Count!=info.Records||inventory.MemoryCount!=info.MemoryFiles)
+                if(inventory.Sessions.Count!=info.Records||!inventory.MemoryMatches(info.MemoryFiles))
                     throw new InvalidDataException("恢复数量与备份清单不符。未写入本机 Codex。");
                 foreach(string file in Directory.EnumerateFiles(bundle))File.Move(file,Path.Combine(staging,Path.GetFileName(file)));
                 foreach(string dir in Directory.EnumerateDirectories(bundle))Directory.Move(dir,Path.Combine(staging,Path.GetFileName(dir)));
@@ -123,7 +121,7 @@ public sealed class Restore(Vault vault)
                 File.WriteAllText(Path.Combine(staging,"恢复说明.txt"),
                     "这是独立还原的明文文件，请妥善保管。\r\n本机资料目录包含 .codex 和自定义技能，数据库副本已排除设备配对和账号续接设置。换账号资料和个人AI记忆库可直接阅读。仅选择过的工程文件存入另选工程。\r\n"+
                     "如需导入同一账号的新电脑，请使用本工具的「导入新电脑」。它只接受空白的 Codex 环境，并保留本目录。请在首次启动 Codex 之前操作。若新电脑已有数据，请仅使用本目录，确认冲突后再手工合并。\r\n"+
-                    "恢复不会迁移登录信息、自动任务或云端项目。换机后重新登录、核对项目路径和记忆设置，重新安装所需插件。",new UTF8Encoding(true));
+                    "导入前请保留整个提取目录及其中的校验文件。改动内容后请重新完整提取。\r\n恢复不会迁移登录信息、自动任务或云端项目。换机后重新登录、核对项目路径和记忆设置，重新安装所需插件。",new UTF8Encoding(true));
             }
             if(take!=Take.MemoryFiles){
                 string personal=take==Take.Habits?staging:Path.Combine(staging,MemoryBook.Dir);
@@ -131,6 +129,12 @@ public sealed class Restore(Vault vault)
                     throw new InvalidDataException("个人记忆库文档不完整。");
             }
             if(take==Take.Conversation && !File.Exists(Path.Combine(staging,"聊天索引.txt")))throw new InvalidDataException("聊天索引缺失。");
+            if(take==Take.Everything){
+                string content=TreeDigest(staging,ct,report);
+                string receipt=Stamp(staging,vault.Fingerprint,snapshot,content)+"\n"+content;
+                Format.AtomicWrite(Path.Combine(staging,Receipt),Encoding.ASCII.GetBytes(receipt));
+            }
+            ct.ThrowIfCancellationRequested();
             Directory.Move(staging,target);
             report.Report(new("已提取到独立文件夹",target,1));
             return target;
@@ -140,6 +144,54 @@ public sealed class Restore(Vault vault)
         }
     }
 
+    const string Receipt=".codex-restore-version";
+    // A short receipt binds this extraction to a version and its final, normalized files.
+    static string TreeDigest(string folder,CancellationToken ct,IProgress<Step>? report){
+        long bytes=0,last=-1000;
+        void Read(int n){
+            bytes+=n;
+            if(Environment.TickCount64-last<250)return;
+            report?.Report(new("核对提取内容",Format.Size(bytes)));last=Environment.TickCount64;
+        }
+        using var digest=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void Visit(DirectoryInfo dir){
+            foreach(var entry in dir.EnumerateFileSystemInfos().OrderBy(f=>f.Name,StringComparer.Ordinal)){
+                ct.ThrowIfCancellationRequested();
+                if((entry.Attributes&(FileAttributes.ReparsePoint|FileAttributes.Offline))!=0)throw new InvalidDataException("提取目录含链接或脱机文件。");
+                if(entry is DirectoryInfo child){Visit(child);continue;}
+                string rel=Path.GetRelativePath(folder,entry.FullName);
+                if(rel==Receipt)continue;
+                digest.AppendData(Encoding.UTF8.GetBytes(rel+"\0"));
+                digest.AppendData(Format.FileDigest(entry.FullName,ct,read:Read));
+            }
+        }
+        Visit(new DirectoryInfo(folder));
+        return Convert.ToHexString(digest.GetHashAndReset());
+    }
+    static string ReadReceipt(string folder){
+        Format.NoLinks(folder);
+        var receipt=new FileInfo(Path.Combine(folder,Receipt));
+        if(!receipt.Exists||receipt.Length!=129||receipt.Attributes.HasFlag(FileAttributes.ReparsePoint))return "";
+        string value=File.ReadAllText(receipt.FullName);
+        return value.Length==129&&value[64]=='\n'?value:"";
+    }
+    internal static void CheckFiles(string folder,CancellationToken ct,IProgress<Step>? report=null){
+        var receipt=ReadReceipt(folder);
+        if(receipt==""||TreeDigest(folder,ct,report)!=receipt[65..])
+            throw new InvalidDataException(L.T("提取的文件已变更或缺失，请重新完整恢复后再导入。","Extracted files changed or went missing. Run a full restore again before importing."));
+    }
+    static string Stamp(string folder,string identity,Snapshot snapshot,string content){
+        string path=Path.Combine(folder,Backup.ArchiveFile);
+        if(!File.Exists(path)||new FileInfo(path).Length>16_777_216||File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+            throw new InvalidDataException("恢复清单不可用。");
+        return VerificationReport.Hash(identity+"|"+snapshot.Id+"|"+content+"|"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))));
+    }
+    public static bool Matches(string folder,string identity,Snapshot snapshot){
+        try{
+            string receipt=ReadReceipt(folder);
+            return receipt!=""&&receipt[..64]==Stamp(folder,identity,snapshot,receipt[65..]);
+        }catch(Exception e)when(e is IOException or InvalidDataException or UnauthorizedAccessException){return false;}
+    }
     static string Quote(string value)=>"'"+value.Replace("'","''")+"'";
     static void AdjustPaths(string file, ArchiveInfo info, Sources current)
     {
@@ -184,6 +236,7 @@ public sealed class Restore(Vault vault)
             throw new IOException("检测到已有 Codex 或技能目录。已停止导入，现有数据未更改。可用「完整恢复」提取到独立目录。");
         if(!Format.Within(dest.Home,dest.Profile)||Format.Full(dest.Home)!=Format.Full(Path.Combine(dest.Profile,".codex")))
             throw new IOException("自动导入仅适用于新电脑的默认 Codex 目录。");
+        CheckFiles(restored,ct,report);
         var info=JsonSerializer.Deserialize<ArchiveInfo>(File.ReadAllText(Path.Combine(restored,Backup.ArchiveFile)),Backup.JsonOptions);
         if(info?.Version!=1)throw new InvalidDataException("请选择由本工具完整恢复的文件夹。");
         string raw=Path.Combine(restored,Backup.ProfileDir), dbdir=Path.Combine(restored,Backup.DataDir);
@@ -214,7 +267,8 @@ public sealed class Restore(Vault vault)
                 if(f.Name.StartsWith("state_"))AdjustPaths(to,info,dest);
             }
             var scanned=Inventory.Scan(new(tmp,home));
-            if(scanned.Sessions.Count!=info.Records||scanned.MemoryCount!=info.MemoryFiles)
+            if(scanned.Sessions.Count!=info.Records||!scanned.MemoryMatches(info.MemoryFiles)||
+                info.CustomSkills.HasValue&&scanned.CustomSkills!=info.CustomSkills)
                 throw new InvalidDataException("导入前核对文件数量失败。");
             ct.ThrowIfCancellationRequested();
             if(Directory.Exists(skills))Directory.CreateDirectory(Path.GetDirectoryName(dest.Agents)!);

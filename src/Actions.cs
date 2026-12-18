@@ -32,10 +32,11 @@ public partial class MainWindow
             var next=Sources.Resolve(profile,environment,chosen);
             if(Format.Within(next.Home,vault.Root)||Format.Within(vault.Root,next.Home))throw new IOException("请把备份库与原始数据分开放置。");
             if(!next.Home.Equals(sources.Home,StringComparison.OrdinalIgnoreCase)){
+                if(notifyLeave&&draft.Pending){LeaveDraft(()=>SetSource(path));return;}
                 prefs.Manual=[];prefs.Selected=[];prefs.Excluded=[];prefs.SelectedFor=null;projectQuery="";onlySelected=false;
                 historyMode=false;preview=null;book=null;selectedSkill=null;
             }
-            sources=next;prefs.Home=chosen;Save();
+            sources=next;prefs.Home=chosen;Save();LoadDraft();
             await Reload();
         }catch(Exception ex){Notice(T("未能更改来源","Could not change source"),Friendly(ex),true,ChangeSource,T("重新选择","Try again"));}
     }
@@ -90,10 +91,12 @@ public partial class MainWindow
     }
     async void SwitchVault(Vault next,bool existingRepo){
         CloseSheet();
-        prefs.Remember(next);Save();vault=next;showRestore=false;
-        book=null;bookId=null;preview=null;historyMode=existingRepo;restoredFolder=null;
+        if(notifyLeave&&draft.Pending){LeaveDraft(()=>SwitchVault(next,existingRepo));return;}
+        keyProof=null;keyProblem=null;testedFile=null;postflight=null;
+        prefs.Remember(next);Save();vault=next;showRestore=false;LoadDraft();
+        book=null;bookId=null;preview=null;historyMode=existingRepo;restoredFolder=null;chosenVersion=null;needsExtraction=false;
         page=existingRepo&&(!next.Unlocked||page==5)?5:0;BuildSidebar();await Reload();
-        if(existingRepo&&IsOpen)Notice(T("已打开备份库","Backup opened"),T("核对位置后，可以继续备份或恢复。","Review the location before backing up or restoring."),false,()=>Navigate(4),T("查看历史","View history"));
+        if(existingRepo&&IsOpen)Notice(T("已打开备份库","Backup opened"),T("核对位置后，可以继续备份或恢复。","Review the location before backing up or restoring."),false,()=>Navigate(9),T("查看历史","View history"));
     }
     async void CopyArchive(){
         CloseSheet();
@@ -112,7 +115,15 @@ public partial class MainWindow
         if(!vault.Initialized)Destinations.ValidateNew(vault.Root,sources,true);
         else if(!vault.Unlocked||prefs.Destination==null)throw new IOException("请先用原电脑保存的恢复钥匙解锁。");
     }
-    void RequestBackup(bool memoryOnly,Dictionary<string,string>? changes=null,bool fromPreview=false){
+    void RequestBackup(bool memoryOnly,Dictionary<string,string>? changes=null,bool fromPreview=false,Dictionary<string,Decision>? choices=null,bool reviewedDraft=false,bool move=false){
+        if(changes==null&&draft.Pending&&!reviewedDraft){
+            Sheet(T("一起保存本机草稿？","Include your local draft?"),"Book",
+                Hint(T("草稿只属于当前来源和备份库。一起保存会将修订写入新的备份版本。选择暂不合并时，草稿仍保留在本机。","Include local edits in this backup, or leave them on this PC for later.")),
+                End(Cancel(),Btn(T("暂不合并","Keep local"),()=>{CloseSheet();RequestBackup(memoryOnly,null,false,null,true,move);},"Btn",null,"SkipDraft").Margin(r:10),
+                    Main(T("一起保存","Include draft"),()=>{CloseSheet();RequestBackup(memoryOnly,draft.Edits,true,draft.Choices,true,move);},"IncludeDraft")));
+            return;
+        }
+        if(fromPreview&&draft.Pending){changes=draft.Edits;choices=draft.Choices;}
         if(!ready||HasLibrary&&!IsOpen){
             Notice(T("请先选择可用的备份位置","Choose an available backup location"),driveIssue??T("请先解锁当前备份库，或选择其他位置。","Unlock this backup or select a new location."),true,LocationChoice,T("选择位置","Choose location"));return;
         }
@@ -140,11 +151,14 @@ public partial class MainWindow
         if(!HasLibrary&&string.Equals(Path.GetPathRoot(sources.Home),Path.GetPathRoot(vault.Root),StringComparison.OrdinalIgnoreCase)){
             needsAck=true;notes+=T("原件和备份位于同一盘，建议另存一份到独立硬盘。","The backup is on the same drive. Keep a separate copy on another disk.")+"\n";
         }
-        void StartAction()=>StartBackup(memoryOnly,changes,fromPreview);
+        void StartAction()=>StartBackup(memoryOnly,changes,fromPreview,choices,move);
         if(needsAck)Confirm(T("确认本次保存范围","Review this backup"),notes+"\n"+vault.Root,T("确认保存","Save"),StartAction);
         else StartAction();
     }
-    async void StartBackup(bool memoryOnly,Dictionary<string,string>? changes,bool fromPreview){
+    async void StartBackup(bool memoryOnly,Dictionary<string,string>? changes,bool fromPreview,Dictionary<string,Decision>? choices=null,bool move=false){
+        if(Busy)return;
+        using var operation=new Operation(this);
+        var previousDraft=Drafts;
         var plan=memoryOnly?new ProjectPlan([],[]):ProjectPlan.From(projects);
         Result? result=null;
         bool fresh=!vault.Initialized;
@@ -157,29 +171,41 @@ public partial class MainWindow
                 if(estimate.Files==0)throw new IOException(T("所选工程没有可备份的文件。","The selected projects contain no eligible files."));
                 if(fresh)Format.RequireSpace(vault.Root,inv.Total+estimate.Bytes+(128L<<20));
             }
-            result=await new Backup(vault,sources,prefs).Create(plan.Roots,progress,ct,memoryOnly,revisions:changes,expectedVersion:expect,omitted:plan.Excluded,fromPreview:fromPreview);
+            result=await new Backup(vault,sources,prefs).Create(plan.Roots,progress,ct,memoryOnly,revisions:changes,expectedVersion:expect,omitted:plan.Excluded,fromPreview:fromPreview,choices:choices);
         });
-        if(fresh&&vault.Initialized&&vault.Unlocked){prefs.Remember(vault);Save();}
+        if(fresh&&vault.Initialized&&vault.Unlocked){
+            prefs.Remember(vault);Save();
+            if(draft.Pending){
+                try{Drafts.Write(draft);previousDraft.Write(new());}
+                catch(Exception e){Notice(T("草稿仍保留在原位置","Draft kept at its original location"),Friendly(e),true);}
+            }
+        }
         if(!ok)return;
         var done=result!;
         prefs.Remember(vault);
         if(!memoryOnly||changes==null||fromPreview)prefs.LastSource=sources.Home;
         Save();
-        book=null;bookId=null;preview=null;historyMode=true;
+        if(fromPreview&&draft.Pending){
+            try{Drafts.Write(new());draft=new();notifyLeave=false;}
+            catch(Exception){Notice(T("原草稿已保留","Original draft retained"),T("请核对备份版本。","Review the saved version."),true);}
+        }
+        book=null;bookId=null;if(!draft.Pending)preview=null;historyMode=true;
         await Reload();
-        bool checkedAll=prefs.VerifyAfterBackup&&!done.Unchanged;
+        bool checkedAll=(prefs.VerifyAfterBackup||move)&&!done.Unchanged;
         if(checkedAll&&!await VerifyArchive(true))return;
         var info=done.Info;
+        if(move){SelectVersion(done.Version);Render();}
         string title=done.Unchanged?T("内容没有变化","No changes"):memoryOnly?T("个人记忆库已保存","Memory library saved"):T("已完成备份和索引检查","Backup and index check complete");
         string msg=done.Unchanged?T("已复用上次版本。","Kept the previous version."):memoryOnly?
             T($"复用 {done.Reused} 份记录。可在历史版本中查看。",$"{CountEn(done.Reused,"record")} reused. See version history."):
-            T($"本次新增 {Format.Size(done.Version.Added)}，可读对话 {info.ChatTexts} 份，记忆文档 {info.MemoryFiles} 份。",
-              $"Added {Format.Size(done.Version.Added)}. {CountEn(info.ChatTexts,"readable chat")}, {CountEn(info.MemoryFiles,"memory document")}.");
+            T($"本次新增 {Format.Size(done.Version.Added)}，聊天文本 {info.ChatTexts} 份，记忆文档 {info.MemoryFiles} 份。",
+              $"Added {Format.Size(done.Version.Added)}. {CountEn(info.ChatTexts,"transcript")}, {CountEn(info.MemoryFiles,"memory document")}.");
         if(info.Notes.Count>0||info.ParseErrors>0){
             title=T("已备份，请核对提示","Backup completed with notes");msg+=" "+T($"有 {info.Notes.Count} 条提示，{info.ParseErrors} 项内容未能解析。",$"{CountEn(info.Notes.Count,"note")}, {CountEn(info.ParseErrors,"parsing issue")}.");
         }
         if(checkedAll)title+=T(" · 完整校验通过"," · Full verification passed");
         if(!vault.HasExport)msg+=" "+T("请将钥匙单独保管。","Save your key separately.");
-        Notice(title,msg,false,!vault.HasExport?SaveKey:()=>Navigate(memoryOnly?1:4),!vault.HasExport?T("另存恢复钥匙","Save key"):T("查看历史","History"));
+        if(move){Notice(title,msg,false,!vault.HasExport?SaveKey:CheckKey,!vault.HasExport?T("另存备份钥匙","Save key"):T("验证我的钥匙","Verify my key"));return;}
+        Notice(title,msg,false,!vault.HasExport?SaveKey:()=>Navigate(memoryOnly?1:9),!vault.HasExport?T("另存恢复钥匙","Save key"):T("查看历史","History"));
     }
 }

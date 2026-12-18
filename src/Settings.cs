@@ -13,11 +13,17 @@ public sealed class Settings
     public string? Identity {get;set;}
     public string? KeyFolder {get;set;}
     public string? KeyIdentity {get;set;}
+    public AutoPlan? Automatic {get;set;}
+    public int ReminderDays {get;set;}
+    public bool CheckOnLaunch {get;set;}
     public bool VerifyAfterBackup {get;set;}
+    public int Theme {get;set;}
     public bool English {get;set;}
     public bool? Guide {get;set;}
     public bool Images {get;set;}=true;
     public bool Rules {get;set;}=true;
+    public List<string> Favorites {get;set;}=[];
+    public Dictionary<string,string> SkillNotes {get;set;}=[];
     public string[] Manual {get;set;}=[];
     public string[] Selected {get;set;}=[];
     public string[] Excluded {get;set;}=[];
@@ -29,6 +35,8 @@ public sealed class Settings
             var result=File.Exists(file)&&new FileInfo(file).Length<2_000_000?JsonSerializer.Deserialize<Settings>(File.ReadAllBytes(file)):null;
             if(result!=null){
                 string[] Paths(string[]? paths)=>(paths??[]).Where(LocalPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                if(result.Theme is <0 or >2)result.Theme=0;
+                result.Favorites??=[];result.SkillNotes??=[];
                 result.Selected=Paths(result.Selected);result.Excluded=Paths(result.Excluded);result.Manual=Paths(result.Manual);
                 if(!LocalPath(result.Home))result.Home=null;
                 if(!LocalPath(result.Destination))result.Destination=null;
@@ -103,7 +111,7 @@ public record Sources(string Profile,string Home)
         try {
             return new[]{"sessions","archived_sessions","memories","memories_v2","generated_images","attachments","skills","rules","agents"}
                 .Any(n=>Directory.Exists(Path.Combine(path,n)))||
-                new[]{"AGENTS.md","history.jsonl","session_index.jsonl",".codex-global-state.json",".codex-global-state.sqlite"}
+                new[]{"AGENTS.md","AGENTS.override.md","history.jsonl","session_index.jsonl",".codex-global-state.json",".codex-global-state.sqlite"}
                     .Any(n=>File.Exists(Path.Combine(path,n)))||
                 Directory.EnumerateFiles(path,"*.sqlite").Any(f=>Inventory.IsDatabase(Path.GetFileName(f)));
         }catch(Exception e)when(e is IOException or UnauthorizedAccessException){return false;}

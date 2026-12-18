@@ -35,6 +35,22 @@ public static class Format
             if(d.Exists && d.Attributes.HasFlag(FileAttributes.ReparsePoint))
                 throw new IOException("为防止路径指向其他位置，请直接选择真实文件夹。");
     }
+    internal static byte[] FileDigest(string path,CancellationToken ct,FileShare share=FileShare.Read,Action<int>? read=null)
+    {
+        using var input=new FileStream(path,FileMode.Open,FileAccess.Read,share);
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer=System.Buffers.ArrayPool<byte>.Shared.Rent(131072);
+        try{
+            long remaining=input.Length;
+            while(remaining>0){
+                ct.ThrowIfCancellationRequested();
+                int n=input.Read(buffer,0,(int)Math.Min(buffer.Length,remaining));
+                if(n==0)throw new EndOfStreamException();
+                hash.AppendData(buffer,0,n);remaining-=n;read?.Invoke(n);
+            }
+            return hash.GetHashAndReset();
+        }finally{System.Buffers.ArrayPool<byte>.Shared.Return(buffer,clearArray:true);}
+    }
     public static void RequireSpace(string dir,long needed)
     {
         string root=Path.GetPathRoot(Path.GetFullPath(dir))!;
@@ -143,15 +159,24 @@ public sealed class Vault
         if(File.ReadAllText(path).Trim()!=secret) throw new IOException("保存后回读未通过，请换一个位置重试。");
         Format.AtomicWrite(keyPath+".saved",Encoding.UTF8.GetBytes(DateTimeOffset.Now.ToString("O")),true);
     }
-    public async Task Unlock(string keyFile,CancellationToken ct)
+    public Task Unlock(string keyFile,CancellationToken ct)=>ReadKey(keyFile,true,ct);
+    public Task<KeyProof> VerifyKey(string keyFile,CancellationToken ct)=>ReadKey(keyFile,false,ct);
+    async Task<KeyProof> ReadKey(string keyFile,bool remember,CancellationToken ct)
     {
-        if (!Initialized) throw new IOException("请选择包含 Vault 的备份文件夹。");
-        if(new FileInfo(keyFile).Length>512)throw new IOException("请选择由本工具保存的恢复钥匙文件。");
-        string key=File.ReadAllText(keyFile).Trim().ToUpperInvariant();
-        if (!ValidKey(key))throw new IOException("钥匙格式不正确，请选择原电脑导出的钥匙文件。");
+        if(!Initialized)throw new IOException("请选择包含 Vault 的备份文件夹。");
+        var id=Fingerprint;
+        using var guard=Lock();
+        using var file=KeyProof.Open(keyFile);
+        string key=new StreamReader(file,Encoding.UTF8,true,1024,true).ReadToEnd().Trim().ToUpperInvariant();
+        if(!ValidKey(key))throw new InvalidDataException(L.T("钥匙文件格式不正确。","Invalid recovery key format."));
         using var tmp=new WorkFolder();
-        await Run(tmp.Root,["cat","config"],ct,alternateKey:key);
-        Remember(key);
+        // This operation must never use or replace the cached device secret during verification.
+        await Run(tmp.Root,["cat","config"],ct,alternateKey:key,retryLock:false);
+        ct.ThrowIfCancellationRequested();
+        if(id!=Fingerprint)throw new IOException(L.T("备份库已更换，请重试。","Archive changed. Try again."));
+        var proof=new KeyProof(this,id,file);
+        if(remember)Remember(key);
+        return proof;
     }
     public async Task Ensure(string work,CancellationToken ct)
     {
@@ -324,6 +349,8 @@ public sealed class Vault
             if(Directory.EnumerateFileSystemEntries(target).Any(f=>f!=stage))throw new IOException("目标目录有其他文件，未切换目录。");
             Directory.Move(temp,final);
             var destination=new Vault(target);
+            var protectedVersions=Storage.Pins(this);
+            if(protectedVersions.Count!=0)Storage.WritePins(destination,protectedVersions);
             destination.Remember(secret);
             Format.AtomicWrite(destination.keyPath+".saved",Encoding.UTF8.GetBytes(DateTimeOffset.Now.ToString("O")));
             return destination;
@@ -333,7 +360,12 @@ public sealed class Vault
     }
     public async Task Check(IProgress<Step> report,CancellationToken ct,VerificationReport? details=null)
     {
-        using var guard=Lock();using var tmp=new WorkFolder();
+        using var guard=Lock();
+        await CheckLocked(report,ct,details);
+    }
+    internal async Task CheckLocked(IProgress<Step> report,CancellationToken ct,VerificationReport? details=null)
+    {
+        using var tmp=new WorkFolder();
         var result=details??new VerificationReport();
         report.Report(new("完整校验","正在核对备份版本和数据包…"));
         if(details!=null){
@@ -352,5 +384,32 @@ public sealed class Vault
             details.Outcome=CheckOutcome.Changed;
             throw new IOException("校验期间备份内容已变化。");
         }
+    }
+}
+
+public sealed class KeyProof
+{
+    readonly string root,identity;
+    readonly byte[] digest;
+    public string FilePath {get;}
+    public DateTimeOffset Verified {get;}=DateTimeOffset.Now;
+    internal static FileStream Open(string file){
+        if(!Settings.LocalPath(file))throw new IOException(L.T("请选择本机钥匙文件。","Select a local key file."));
+        Format.NoLinks(Path.GetDirectoryName(file)!);
+        if(!File.Exists(file))throw new FileNotFoundException(L.T("找不到钥匙文件。","Key file not found."));
+        if((File.GetAttributes(file)&(FileAttributes.ReparsePoint|FileAttributes.Offline))!=0)throw new IOException(L.T("请选择原始文件。","Select the original file."));
+        var stream=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read);
+        if(stream.Length<=512)return stream;
+        stream.Dispose();throw new InvalidDataException(L.T("请选择恢复钥匙文件。","Choose a recovery key file."));
+    }
+    internal KeyProof(Vault vault,string id,FileStream f){
+        FilePath=f.Name;root=vault.Root;identity=id;f.Position=0;digest=SHA256.HashData(f);
+    }
+    public bool Current(Vault vault){
+        try{
+            if(vault.Root!=root||vault.Fingerprint!=identity)return false;
+            using var f=Open(FilePath);
+            return CryptographicOperations.FixedTimeEquals(SHA256.HashData(f),digest);
+        }catch(Exception e)when(e is IOException or UnauthorizedAccessException or InvalidDataException){return false;}
     }
 }

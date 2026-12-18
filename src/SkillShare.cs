@@ -59,7 +59,7 @@ public sealed class SkillShare : IDisposable
         using(var zip=ZipFile.Open(Zip,ZipArchiveMode.Create,Encoding.UTF8)){
             foreach(var selected in chosen){
                 ct.ThrowIfCancellationRequested();
-                if(selected.Scope==SkillScope.Managed||!selected.Valid)
+                if(selected.Scope==SkillScope.Managed||selected.Disabled||!selected.Valid)
                     throw new IOException(T("仅可导出有完整说明的个人或项目技能。","Only valid personal and project skills can be exported."));
                 var skill=Skill.Inspect(selected.Folder,selected.Scope);
                 if(!skill.Valid||skill.Name!=selected.Name)throw new IOException(T("技能信息已变化，请重新扫描。","Skill details changed. Rescan and try again."));

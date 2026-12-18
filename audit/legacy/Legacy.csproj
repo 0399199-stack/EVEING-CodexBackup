@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
-<ItemGroup>
-<Using Include="System.IO"/>
-<Compile Include="../../../source-v1/src/Restic.cs;../../../source-v1/src/Projects.cs;../../../source-v1/src/Portable.cs;../../../source-v1/src/Database.cs;../../../source-v1/src/Backup.cs;../../../source-v1/src/MemoryBook.cs;../../../source-v1/src/Restore.cs"/>
-<EmbeddedResource Include="../../../source-v1/third-party/restic-0.20.0-win64.zip" LogicalName="restic.zip"/>
-<PackageReference Include="ZstdSharp.Port" Version="0.9.1"/>
-</ItemGroup></Project>

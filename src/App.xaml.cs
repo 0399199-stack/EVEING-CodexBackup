@@ -14,6 +14,7 @@ public partial class App : Application
         };
 
         MainWindow=new MainWindow();
+        if(e.Args is ["--start-after-login"])MainWindow.WindowState=WindowState.Minimized;
         MainWindow.Show();
 #else
         SmokeUi.Start(this,e.Args);

@@ -20,7 +20,7 @@ public partial class MainWindow
             count.Text=T($"已选 {selected.Count} 个技能",$"{selected.Count} selected");
             preview.IsEnabled=selected.Count is >0 and <=500;
         }
-        foreach(var skill in skills.Where(s=>s.Valid&&s.Scope!=SkillScope.Managed)){
+        foreach(var skill in skills.Where(s=>s.Valid&&!s.Disabled&&s.Scope!=SkillScope.Managed)){
             var entry=Check(skill.Title,selected.Contains(skill),on=>{
                 if(on)selected.Add(skill);else selected.Remove(skill);
                 Refresh();
@@ -89,7 +89,7 @@ public partial class MainWindow
         var header=Pair(Before(Badge("Backup").Margin(r:12),Stack(title,Hint(summary).Margin(t:2))),Txt(Format.Size(zip.Length),14,"Mute").Margin(l:14));
         var warning=Before(Glyph("Hint",16,"Amber").Margin(r:10),Txt(T("ZIP 未加密。分享前请核对隐私和授权。导出时不会执行脚本。",
             "This ZIP is not encrypted. Check privacy and permission to share. No scripts run during export."),13.5,"Amber",false,true));
-        var body=Stack(header.Margin(b:14),tabs,list.Named("ShareFiles").Margin(t:6,b:6),Box(warning,"#FFF6E8",11,9));
+        var body=Stack(header.Margin(b:14),tabs,list.Named("ShareFiles").Margin(t:6,b:6),Box(warning,"HintAmber",11,9));
         var change=Link(T("选择多个技能","Choose skills"),()=>SelectShare(chosen),"ChooseSkills","Plus").Left();
         var save=Main(T("保存 ZIP","Save ZIP"),SaveZip,"SaveSkillZip","Backup");
         if(zip.Review.Count>0){

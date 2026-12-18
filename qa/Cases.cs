@@ -44,11 +44,16 @@ public class Cases {
             var versions=await old.List(ct);
             Assert(versions.Count==1&&versions[0].Count("txt-")==1,$"{prior} fixture + legacy key recognized");
             await old.Check(ui,ct);
+            var olderChats=await ChatCatalog.History(old,versions[0],ui,ct);
+            Assert(olderChats.Rows.Count==1&&olderChats.Rows[0].Inputs==1&&olderChats.Rows[0].Account.Length==0,$"{prior} raw transcripts readable and account unknown");
+            var previousProof=await MemoryBook.Read(old,run,versions[0],ct);
+            Assert(previousProof.Pages.Count==11,$"{prior} memory collection readable");
             var export=await new Restore(old).Export(versions[0],Take.Everything,run,ui,ct);
-            Assert(File.Exists(Path.Combine(export,Backup.ProfileDir,".codex","AGENTS.md")),$"{prior} restored by 1.1.1");
+            Assert(File.Exists(Path.Combine(export,Backup.ProfileDir,".codex","AGENTS.md")),$"{prior} restored by 1.2.0");
+            Assert(RestoreCheck.Check(export,old,versions[0],null,ct) is {Chats:1,ProjectCountKnown:false},$"{prior} restore recheck identifies unavailable older project counts");
             var src=new Sources(Path.Combine(root,"user"),Path.Combine(root,"user",".codex"));
             var next=await new Backup(old,src).Create([],ui,ct);
-            Assert((await old.List(ct)).Count==2&&next.Info.ChatTexts==1,$"1.1.1 continuation of {prior} keeps history");return;
+            Assert((await old.List(ct)).Count==2&&next.Info.ChatTexts==1,$"1.2.0 continuation of {prior} keeps history");return;
         }
         string profile=Path.Combine(run,"新用户 中文 & [42]"),profile2=Path.Combine(run,"Alex Cooper");
         var source=Sources.Resolve(profile,null);
@@ -286,7 +291,7 @@ public class Cases {
             batch.Prepare([srcSkill,Skill.Inspect(projectSkill.Folder,SkillScope.Project)],ui,ct);
             Assert(batch.Files.Count==7&&batch.Scripts==2&&batch.Files.Select(f=>f.Split('/')[0]).Distinct().Count()==2,"batch shares personal and project skills without other project files");
         }
-        foreach(var sensitive in new[]{"sk-"+new string('Q',37),"password = 'test-share-only'","-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----",new string('F',64)}){
+        foreach(var sensitive in new[]{"sk-"+new string('Q',37),"password = 'test-share-only'",string.Join(" ", "-----BEGIN", "PRIVATE", "KEY-----\ntest\n-----END", "PRIVATE", "KEY-----"),new string('F',64)}){
             Write(notes,new string(' ',32762)+sensitive);
             using var secret=new SkillShare();
             await Reject(()=>Task.Run(()=>secret.Prepare([srcSkill],ui,ct)),"block possible key material across text block boundary");

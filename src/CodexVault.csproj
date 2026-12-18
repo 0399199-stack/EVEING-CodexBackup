@@ -13,13 +13,14 @@
     <Authors>EVEING</Authors>
     <Copyright>© 2026 EVEING</Copyright>
     <Description>Codex 备份与迁移 · 0399199@gmail.com</Description>
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon Condition="Exists('App.ico')">App.ico</ApplicationIcon>
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
-    <Resource Include="Assets\*.png"/>
+    <Resource Include="Assets\drive.png;Assets\icons.png"/>
     <PackageReference Include="ZstdSharp.Port" Version="0.9.1"/>
     <EmbeddedResource Include="..\third-party\restic-0.20.0-win64.zip" LogicalName="restic.zip"/>
     <Using Include="System.IO"/>
@@ -28,6 +29,6 @@
     <DefineConstants>$(DefineConstants);VERIFY_UI</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(VerifyUI)'=='true'">
-    <Compile Include="../qa/SmokeUi.cs"/>
+    <Compile Include="../qa/SmokeUi.cs;../qa/WindowCases.cs"/>
   </ItemGroup>
 </Project>
