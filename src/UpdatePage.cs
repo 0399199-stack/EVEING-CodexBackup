@@ -8,30 +8,40 @@ public partial class MainWindow
 {
     static readonly System.Net.Http.HttpClient updateHttp=Updates.CreateClient();
 #if VERIFY_UI
-    readonly Updates updater=new("","",Updates.Installed,updateHttp);
+    Updates updater=new("","",Updates.Installed,updateHttp);
     ProcessStartInfo? requestedBrowser;
 #else
     readonly Updates updater=new(ReleaseSource.Repository,ReleaseSource.PublicKey,Updates.Installed,updateHttp);
 #endif
     ReleaseInfo? release;
-    bool checkingUpdates,launching;
+    CancellationTokenSource? updateRequest;
+    System.Windows.Threading.DispatcherTimer? retryTimer;
+    bool checkingUpdates=>updateRequest!=null;
+    bool automaticCheck,launching;
+    UpdateHistory? updateHistory;
+    UpdateHistory History=>updateHistory??=UpdateHistory.Read(prefsPath);
+    bool ViewingUpdates=>Veil.IsVisible&&DialogBody.Content is FrameworkElement {Tag:"update"};
     string UpdateTitle=>T("检查更新","Check for updates");
     string UpdateState=>checkingUpdates?T("正在检查稳定版…","Checking stable releases…"):(!updater.Configured?ReleaseState.NotConfigured:release?.State) switch {
         ReleaseState.NotConfigured=>T("尚未配置更新源","No update source configured"),
         ReleaseState.NoRelease=>T("还没有公开的稳定版","No stable release published"),
-        ReleaseState.Newer=>T("有新版本可用","Update available"),
+        ReleaseState.Newer when !updater.Complete(release!)=>T("新版发布文件尚未齐全","Release files are incomplete"),
+        ReleaseState.Newer=>T($"可更新到 v{release!.Version}",$"Update to v{release!.Version} available"),
         ReleaseState.Current=>T("当前已是最新稳定版","You’re up to date"),
         ReleaseState.Ahead=>T("当前版本高于已发布的稳定版","This version is newer than the published stable release"),
-        ReleaseState.Offline=>T("网络不可用或请求超时，请稍后重试","Offline or timed out. Try again later."),
-        ReleaseState.Limited=>T("GitHub 请求达到限额，请稍后重试","GitHub rate limit reached. Try again later."),
-        ReleaseState.Failed=>T("检查失败，请核对更新源或稍后重试","Check failed. Verify the source or retry later."),
+        ReleaseState.Offline=>T("无法连接 GitHub，请检查网络后重试","Can’t reach GitHub. Check your connection and try again."),
+        ReleaseState.Timeout=>T("连接 GitHub 超时，请稍后重试","GitHub timed out. Try again later."),
+        ReleaseState.Limited when release?.RetryAt is DateTimeOffset time&&time>DateTimeOffset.UtcNow=>
+            T($"GitHub 暂时限流，{CheckTime(time)} 后可重试",$"GitHub rate limit reached. Retry after {CheckTime(time)}."),
+        ReleaseState.Limited=>T("限流等待已结束，可以重新检查","You can check for updates again."),
+        ReleaseState.Failed=>T("未能确认最新版本，请重试或查看发布页","Couldn’t verify the latest version. Retry or check Releases."),
         _=>T("稳定版 · 尚未检查","Stable channel · Not checked")
     };
     FrameworkElement UpdateRow()=>DataRow("Refresh",UpdateTitle,Btn(T("查看更新","Updates"),UpdatePanel,"Btn",null,"ShowUpdates"),
         "v"+Updates.Installed+"   ·   "+UpdateState);
-    Button RepositoryLink(string id){
-        const string label="github.com/"+ReleaseSource.Repository;
-        const string address="https://"+label;
+    Button RepositoryLink(string id,bool releases=false){
+        string label=releases?T("查看发布页","Releases"):"github.com/"+ReleaseSource.Repository;
+        string address=releases?ReleaseSource.LatestPage:ReleaseSource.Website;
         var link=Link(label,()=>{
             var browser=new ProcessStartInfo(address){UseShellExecute=true};
 #if VERIFY_UI
@@ -49,12 +59,28 @@ public partial class MainWindow
         return link;
     }
     void UpdatePanel(){
-        var status=Stack(Txt(UpdateState,18,"Ink",true,true).Named("UpdateState",UpdateState),RepositoryLink("UpdateRepo").Left().Margin(t:3));
+        retryTimer?.Stop();
+        if(updater.Configured&&release==null&&!checkingUpdates&&History.RetryAt>DateTimeOffset.UtcNow)
+            release=new(ReleaseState.Limited,RetryAt:History.RetryAt);
+        var links=Pair(RepositoryLink("UpdateRepo").Left(),RepositoryLink("OpenReleases",true));
+        var status=Stack(Txt(UpdateState,18,"Ink",true,true).Named("UpdateState",UpdateState),links.Margin(t:3));
         if(!updater.Configured)status.Children.Add(Hint(T("此构建缺少更新来源或发行公钥，已停用联网检查。","Update checks are disabled for builds without a repository and public key.")));
-        var panel=Stack(Banner(status,null,16),
-            Pair(Txt(T("当前版本","Installed"),14),Txt("v"+Updates.Installed)).Margin(t:17,b:10),Rule(),
-            Pair(Txt(T("最新稳定版","Latest stable"),14),Txt(release?.Version is Version v?"v"+v:"—")).Margin(t:10,b:10),Rule(),
-            Pair(Txt(T("发布时间","Published"),14),Txt(release?.Published is DateTimeOffset t?CheckTime(t):"—")).Margin(t:10,b:12));
+        var panel=Stack(Banner(status,null,compact?12:16));
+        var fields=new[]{
+            (T("当前版本","Installed"),"v"+Updates.Installed),
+            (T("最新稳定版","Latest stable"),release?.Version is Version v?"v"+v:"—"),
+            (T("发布时间","Published"),release?.Published is DateTimeOffset t?CheckTime(t):"—")
+        };
+        if(compact){
+            var summary=new System.Windows.Controls.Primitives.UniformGrid{Rows=1,Columns=3};
+            foreach(var (name,value) in fields)summary.Children.Add(Stack(Txt(name,13,"Mute"),Txt(value,14).Margin(t:4)));
+            panel.Children.Add(summary.Margin(t:13,b:12));panel.Children.Add(Rule());
+        }else{
+            foreach(var (name,value) in fields){
+                if(panel.Children.Count>1)panel.Children.Add(Rule());
+                panel.Children.Add(Pair(Txt(name,14),Txt(value)).Margin(t:panel.Children.Count==1?17:10,b:10));
+            }
+        }
         if(release?.Version!=null){
             var heading=Section(T($"稳定版 {release.Version} 更新内容",$"Stable {release.Version} release notes"));
             string full=Updates.ReadableNotes(release.Notes,English);
@@ -72,9 +98,12 @@ public partial class MainWindow
             notes.Height=compact?82:130;panel.Children.Add(notes);
             if(release.State==ReleaseState.Newer&&!updater.Complete(release))panel.Children.Add(Txt(T("缺少 Windows x64 发行包或签名文件，已禁用升级。","Missing x64 package or signature. Upgrade is unavailable."),14,"Amber",false,true));
         }
-        var auto=Check(T("启动时检查更新","Check on launch"),prefs.CheckOnLaunch,on=>{prefs.CheckOnLaunch=on;Save();},"AutoUpdates",true);
+        var auto=Check(T("启动时检查更新","Check on launch"),prefs.CheckOnLaunch,on=>{
+            prefs.CheckOnLaunch=on;Save();
+            if(!on&&automaticCheck)updateRequest?.Cancel();
+        },"AutoUpdates",true);
         panel.Children.Add(DataRow("Globe",T("启动时检查更新","Check on launch"),auto,
-            updater.Configured?T("仅检查公开稳定版。下载和启动新版都需要你确认。","Public stable releases only. Download and launch both require confirmation."):
+            updater.Configured?T("后台检查稳定版。下载和启动新版前都会征求你的确认。","Checks stable releases in the background. You confirm downloads and launches."):
             T("仅保存偏好，安装已配置更新源的版本后生效。","Preference saved for a future build with a configured update source.")));
         var actions=End();
         if(PreviousBuild.Read(prefsPath,Environment.ProcessPath!) is PreviousBuild previous){
@@ -87,18 +116,47 @@ public partial class MainWindow
                 T("下载到私有临时目录。签名和文件校验通过后，再选择安装位置。","Download privately. Choose a new folder only after verification."),T("确认下载","Download"),()=>FetchRelease(next)),"GetRelease").Margin(l:8));
         var check=Btn(UpdateTitle,()=>_=CheckUpdates(true),"Btn","Refresh","CheckUpdates");
         check.IsEnabled=updater.Configured&&!checkingUpdates;actions.Children.Insert(0,check);
-        Sheet(UpdateTitle,"Refresh",panel,Pair(Link(T("关闭","Close"),CloseSheet,"DoneUpdates").Left(),actions),695,()=>{DialogHeading.Tag=null;if(page is 6 or 7)Render();});DialogHeading.Tag="update";
+        if(release?.RetryAt>DateTimeOffset.UtcNow){
+            check.IsEnabled=false;
+            retryTimer=new(){Interval=TimeSpan.FromSeconds(1)};
+            retryTimer.Tick+=(_,_)=>{
+                if(ViewingUpdates&&release?.RetryAt>DateTimeOffset.UtcNow)return;
+                retryTimer.Stop();
+                if(ViewingUpdates)UpdatePanel();
+            };
+            retryTimer.Start();
+        }
+        panel.Tag="update";
+        Sheet(UpdateTitle,"Refresh",panel,Pair(Link(T("关闭","Close"),CloseSheet,"DoneUpdates").Left(),actions),695,()=>{retryTimer?.Stop();if(page is 6 or 7)Render();});
     }
     async Task CheckUpdates(bool user){
-        if(checkingUpdates||Busy||launching)return;
-        checkingUpdates=true;if(user)UpdatePanel();
-        try{release=await updater.Check(default);}
-        finally{checkingUpdates=false;}
+        if(checkingUpdates||Busy||launching||!updater.Configured||!user&&!prefs.CheckOnLaunch)return;
+        if(History.RetryAt>DateTimeOffset.UtcNow){
+            release=new(ReleaseState.Limited,RetryAt:History.RetryAt);
+            if(ViewingUpdates)UpdatePanel();
+            return;
+        }
+        using var request=new CancellationTokenSource();
+        updateRequest=request;automaticCheck=!user;release=null;
+        if(user)UpdatePanel();
+        try{
+            var result=await Task.Run(()=>updater.Check(request.Token),request.Token);
+            if(!request.IsCancellationRequested)release=result;
+        }catch(OperationCanceledException)when(request.IsCancellationRequested){ }
+        finally{updateRequest=null;automaticCheck=false;}
         if(!IsLoaded)return;
-        if(user&&Veil.IsVisible&&DialogHeading.Tag is "update")UpdatePanel();
-        else if(!Veil.IsVisible&&page is 6 or 7)Render();
-        if(!user&&release.State==ReleaseState.Newer&&job==null&&!Veil.IsVisible)
-            Notice(UpdateState,"v"+release.Version,false,UpdatePanel,T("查看更新","Updates"));
+        if(release?.RetryAt!=null){
+            updateHistory=History with{RetryAt=release.RetryAt};updateHistory.Save(prefsPath);
+        }
+        // The user may have opened the panel during a background request, or closed it mid-check.
+        if(ViewingUpdates)UpdatePanel();
+        else if(!Busy&&!Veil.IsVisible&&page is 6 or 7)Render();
+        if(release==null||!updater.Complete(release)||History.Notified==release.Version!.ToString())return;
+        if(!ViewingUpdates){
+            if(user||Busy||autoBusy||launching||Veil.IsVisible||Foot.IsVisible||!prefs.CheckOnLaunch)return;
+            Notice(UpdateState,T("下载前可先查看更新内容。","Review the release notes before downloading."),false,UpdatePanel,T("查看更新","Updates"));
+        }
+        updateHistory=History with{Notified=release.Version.ToString(),RetryAt=null};updateHistory.Save(prefsPath);
     }
     ReleasePackage? downloaded;
     void DropDownload(){downloaded?.Dispose();downloaded=null;}

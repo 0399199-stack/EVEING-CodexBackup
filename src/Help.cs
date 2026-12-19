@@ -118,7 +118,7 @@ public partial class MainWindow
     }
     void About(){
         Body.Content=Scroll(Stack(Banner(Stack(Txt(T("Codex 备份助手","Codex Backup Assistant"),20,"Ink",true),
-            Txt("1.2.0   ·   Windows x64",15,"Mute").Named("BuildVersion").Margin(t:8),Hint(T("增量备份、个人记忆和独立恢复，资料由你保管。","Local incremental backup, personal memory and independent recovery.")).Margin(t:8)),
+            Txt(Updates.Installed+"   ·   Windows x64",15,"Mute").Named("BuildVersion").Margin(t:8),Hint(T("增量备份、个人记忆和独立恢复，资料由你保管。","Local incremental backup, personal memory and independent recovery.")).Margin(t:8)),
             compact?null:Art(-1,205,133)),
             UpdateRow(),
             DataRow("Globe",T("GitHub 仓库","GitHub repository"),RepositoryLink("AboutRepo")),

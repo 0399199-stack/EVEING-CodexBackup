@@ -14,6 +14,8 @@
     <Copyright>© 2026 EVEING</Copyright>
     <Description>Codex 备份与迁移 · 0399199@gmail.com</Description>
     <Version>1.2.0</Version>
+    <RepositoryUrl>https://github.com/eveing-stack/EVEING-CodexBackup</RepositoryUrl>
+    <PackageProjectUrl>$(RepositoryUrl)</PackageProjectUrl>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon Condition="Exists('App.ico')">App.ico</ApplicationIcon>

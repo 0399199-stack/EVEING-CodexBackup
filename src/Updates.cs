@@ -9,9 +9,31 @@ using System.Text.RegularExpressions;
 
 namespace CodexVault;
 
-public enum ReleaseState { NotConfigured, NoRelease, Newer, Current, Ahead, Offline, Limited, Failed }
-public record ReleaseInfo(ReleaseState State,Version? Version=null,DateTimeOffset? Published=null,string Notes="",string Tag="",string[]? Assets=null);
+public enum ReleaseState { NotConfigured, NoRelease, Newer, Current, Ahead, Offline, Timeout, Limited, Failed }
+public record ReleaseInfo(ReleaseState State,Version? Version=null,DateTimeOffset? Published=null,string Notes="",string Tag="",string[]? Assets=null,DateTimeOffset? RetryAt=null);
 public record SignedRelease(string Repository,string Version,string Asset,long Bytes,string Sha256,string ExecutableSha256);
+
+// Keep automatic check results separate from preferences, even across parallel app launches.
+sealed record UpdateHistory(string? Notified=null,DateTimeOffset? RetryAt=null)
+{
+    public static UpdateHistory Read(string prefs){
+        string path=Path.ChangeExtension(prefs,"updates.json");
+        try{
+            if(File.Exists(path)&&new FileInfo(path) is {LinkTarget:null,Length:<=4096}){
+                Format.NoLinks(path);
+                return JsonSerializer.Deserialize<UpdateHistory>(File.ReadAllBytes(path))??new();
+            }
+        }catch(Exception e)when(e is IOException or UnauthorizedAccessException or JsonException){ }
+        return new();
+    }
+    public void Save(string prefs){
+        string path=Path.ChangeExtension(prefs,"updates.json");
+        try{
+            Format.NoLinks(path);
+            Format.AtomicWrite(path,JsonSerializer.SerializeToUtf8Bytes(this),true);
+        }catch(Exception e)when(e is IOException or UnauthorizedAccessException){ }
+    }
+}
 
 public sealed class Updates(string repository,string publicKey,Version current,HttpClient client)
 {
@@ -38,9 +60,21 @@ public sealed class Updates(string repository,string publicKey,Version current,H
         body=Regex.Replace(body,@"(?m)^#{1,6}[ \t]+","").Replace("**","").Replace("`","");
         return Regex.Replace(body,@"(?m)^[ \t]*[-*][ \t]+","•  ").Trim();
     }
-    string Api=>"https://api.github.com/repos/"+repository;
+    string NamedApi=>"https://api.github.com/repos/"+repository;
+    bool Official=>repository==ReleaseSource.Repository;
+    string Api=>Official?"https://api.github.com/repositories/"+ReleaseSource.RepositoryId:NamedApi;
     string Assets(string tag)=>"https://github.com/"+repository+"/releases/download/"+tag+"/";
-    class RateLimit:IOException {}
+    sealed class RateLimit(DateTimeOffset retryAt):IOException {public DateTimeOffset RetryAt=>retryAt;}
+    static DateTimeOffset RetryTime(HttpResponseMessage reply){
+        var now=DateTimeOffset.UtcNow;
+        var after=reply.Headers.RetryAfter;
+        if(after?.Delta is TimeSpan delay&&delay>TimeSpan.Zero&&delay<=DateTimeOffset.MaxValue-now)return now+delay;
+        if(after?.Date is DateTimeOffset date&&date>now)return date;
+        if(reply.Headers.TryGetValues("X-RateLimit-Reset",out var reset)&&long.TryParse(reset.FirstOrDefault(),out long seconds)
+            &&seconds>now.ToUnixTimeSeconds()&&seconds<=DateTimeOffset.MaxValue.ToUnixTimeSeconds())
+            return DateTimeOffset.FromUnixTimeSeconds(seconds);
+        return now.AddMinutes(1);
+    }
     async Task<HttpResponseMessage> Get(Uri uri,bool download,CancellationToken ct){
         for(int redirects=0;redirects<=3;redirects++){
             if(uri.Scheme!="https"||!uri.IsDefaultPort||uri.UserInfo!=""||uri.Fragment!=""||
@@ -53,7 +87,7 @@ public sealed class Updates(string repository,string publicKey,Version current,H
             var reply=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct);
             if(reply.StatusCode==HttpStatusCode.TooManyRequests||reply.StatusCode==HttpStatusCode.Forbidden&&
                 (reply.Headers.RetryAfter!=null||reply.Headers.TryGetValues("X-RateLimit-Remaining",out var remaining)&&remaining.Contains("0"))){
-                reply.Dispose();throw new RateLimit();
+                using(reply)throw new RateLimit(RetryTime(reply));
             }
             if((int)reply.StatusCode is >=300 and <400){
                 var next=reply.Headers.Location;reply.Dispose();
@@ -66,6 +100,7 @@ public sealed class Updates(string repository,string publicKey,Version current,H
     }
     static async Task<long> Receive(HttpResponseMessage reply,Stream output,long limit,CancellationToken ct,IProgress<Step>? progress=null){
         reply.EnsureSuccessStatusCode();
+        if(reply.StatusCode!=HttpStatusCode.OK)throw new InvalidDataException("Incomplete response");
         var declared=reply.Content.Headers.ContentLength;
         if(declared>limit)throw new InvalidDataException();
         await using var input=await reply.Content.ReadAsStreamAsync(ct);
@@ -79,30 +114,45 @@ public sealed class Updates(string repository,string publicKey,Version current,H
         if(size==0||declared.HasValue&&size!=declared)throw new EndOfStreamException();
         return size;
     }
+    static async Task<JsonDocument> ReadJson(HttpResponseMessage response,CancellationToken ct){
+        using var buffer=new MemoryStream();
+        await Receive(response,buffer,2<<20,ct);
+        return JsonDocument.Parse(buffer.ToArray());
+    }
+    async Task<ReleaseInfo> Lookup(string api,CancellationToken ct){
+        using var response=await Get(new(api+"/releases/latest"),false,ct);
+        if(response.StatusCode==HttpStatusCode.NotFound){
+            if(Official&&api==NamedApi)return new(ReleaseState.NoRelease);
+            using var repo=await Get(new(NamedApi),false,ct);
+            if(!repo.IsSuccessStatusCode)return new(ReleaseState.Failed);
+            if(!Official)return new(ReleaseState.NoRelease);
+            // Do not follow an owner redirect or rely on a reused repository name.
+            using var meta=await ReadJson(repo,ct);
+            if(meta.RootElement.Long("id")!=ReleaseSource.RepositoryId||meta.RootElement.Text("full_name")!=repository)
+                return new(ReleaseState.Failed);
+            return await Lookup(NamedApi,ct);
+        }
+        using var json=await ReadJson(response,ct);
+        var j=json.RootElement;
+        if(j.GetProperty("draft").GetBoolean()||j.GetProperty("prerelease").GetBoolean())return new(ReleaseState.NoRelease);
+        string tag=j.Text("tag_name");
+        if(Stable(tag) is not Version version||!j.GetProperty("published_at").TryGetDateTimeOffset(out var when)||
+           Official&&j.Text("html_url")!=ReleaseSource.Website+"/releases/tag/"+tag)return new(ReleaseState.Failed);
+        string notes=j.Text("body");
+        var assets=j.GetProperty("assets").EnumerateArray().Where(a=>a.Text("browser_download_url")==Assets(tag)+a.Text("name")&&a.Text("state")=="uploaded").Select(a=>a.Text("name")).ToArray();
+        var state=version>current?ReleaseState.Newer:version<current?ReleaseState.Ahead:ReleaseState.Current;
+        return new(state,version,when,notes[..Math.Min(notes.Length,18000)],tag,assets);
+    }
     public async Task<ReleaseInfo> Check(CancellationToken ct){
         if(!Configured)return new(ReleaseState.NotConfigured);
         using var timer=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timer.CancelAfter(TimeSpan.FromSeconds(25));
         try{
-            using var response=await Get(new(Api+"/releases/latest"),false,timer.Token);
-            if(response.StatusCode==HttpStatusCode.NotFound){
-                using var repo=await Get(new(Api),false,timer.Token);
-                return new(repo.IsSuccessStatusCode?ReleaseState.NoRelease:ReleaseState.Failed);
-            }
-            using var buffer=new MemoryStream();
-            await Receive(response,buffer,2<<20,timer.Token);
-            using var json=JsonDocument.Parse(buffer.ToArray());
-            var j=json.RootElement;
-            if(j.GetProperty("draft").GetBoolean()||j.GetProperty("prerelease").GetBoolean())return new(ReleaseState.NoRelease);
-            string tag=j.Text("tag_name");
-            if(Stable(tag) is not Version version||!j.GetProperty("published_at").TryGetDateTimeOffset(out var when))return new(ReleaseState.Failed);
-            string notes=j.Text("body");
-            var assets=j.GetProperty("assets").EnumerateArray().Where(a=>a.Text("browser_download_url")==Assets(tag)+a.Text("name")&&a.Text("state")=="uploaded").Select(a=>a.Text("name")).ToArray();
-            var state=version>current?ReleaseState.Newer:version<current?ReleaseState.Ahead:ReleaseState.Current;
-            return new(state,version,when,notes[..Math.Min(notes.Length,18000)],tag,assets);
-        }catch(RateLimit){return new(ReleaseState.Limited);}
+            return await Lookup(Api,timer.Token);
+        }catch(RateLimit e){return new(ReleaseState.Limited,RetryAt:e.RetryAt);}
         catch(OperationCanceledException)when(ct.IsCancellationRequested){throw;}
-        catch(Exception e)when(e is OperationCanceledException or HttpRequestException {StatusCode:null}){return new(ReleaseState.Offline);}
+        catch(Exception e)when(e is OperationCanceledException or HttpRequestException {StatusCode:HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout}){return new(ReleaseState.Timeout);}
+        catch(HttpRequestException e)when(e.StatusCode==null){return new(ReleaseState.Offline);}
         catch(Exception e)when(e is IOException or InvalidDataException or JsonException or HttpRequestException or InvalidOperationException or KeyNotFoundException or FormatException){return new(ReleaseState.Failed);}
     }
     public bool Complete(ReleaseInfo info)=>Configured&&info.State==ReleaseState.Newer&&info.Version!=null&&info.Version>current&&Stable(info.Tag)==info.Version&&

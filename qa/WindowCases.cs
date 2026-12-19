@@ -1,4 +1,6 @@
 using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -11,6 +13,24 @@ using System.Text.Json;
 namespace CodexVault;
 public partial class MainWindow
 {
+    sealed class UpdateReplies:HttpMessageHandler{
+        public int Calls;
+        public TaskCompletionSource<HttpResponseMessage> Pending=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
+            if(request.RequestUri?.AbsoluteUri!="https://api.github.com/repositories/1502391552/releases/latest")throw new IOException("wrong update endpoint");
+            var wait=Pending.Task;
+            Interlocked.Increment(ref Calls);
+            return wait.WaitAsync(token);
+        }
+        public void Reply(string version,bool complete=true){
+            string tag="v"+version;
+            string[] files=["release-manifest.json","release-manifest.sig","CodexBackup-"+version+"-win-x64.zip"];
+            var data=new{draft=false,prerelease=false,published_at=DateTimeOffset.UtcNow,tag_name=tag,html_url=ReleaseSource.Website+"/releases/tag/"+tag,
+                body="## 简体中文\n- 检查更新\n## English\n- Check for updates",assets=files.Select(name=>new{name,state=complete?"uploaded":"open",browser_download_url=ReleaseSource.Website+"/releases/download/"+tag+"/"+name})};
+            Pending.SetResult(new(HttpStatusCode.OK){Content=new StringContent(JsonSerializer.Serialize(data))});
+        }
+        public void Reset()=>Pending=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
     internal static async Task Exercise(string folder,Action<string> log,string test)
     {
         void Assert(bool ok,string text){log((ok?"PASS ":"FAIL ")+text);if(!ok)throw new Exception(text);}
@@ -31,9 +51,10 @@ public partial class MainWindow
         foreach(var p in paths)Put(Path.Combine(p,"demo.txt"),"example");
         string prefs=Path.Combine(profile,"prefs.json");
         var cfg=new Settings{Manual=[..paths,Path.Combine(mock,"失效目录")]};cfg.Save(prefs);
-        async Task<MainWindow> New(string file,string profile,string? codeHome,int width=1100,int height=760,string[]? drives=null){
+        async Task<MainWindow> New(string file,string profile,string? codeHome,int width=1100,int height=760,string[]? drives=null,Updates? updates=null){
             var w=new MainWindow(file,profile,codeHome,drives??[]){WindowStartupLocation=WindowStartupLocation.Manual,
               Left=-4200,Top=-4200,ShowActivated=false,ShowInTaskbar=false,Width=width,Height=height};
+            if(updates!=null)w.updater=updates;
             w.Show();await w.InitialLoad;await Wait(w);return w;
         }
         async Task Wait(MainWindow w){
@@ -70,6 +91,89 @@ public partial class MainWindow
         }
         cfg.Guide=false;cfg.SelectedFor=alt;cfg.Selected=paths;cfg.Save(prefs);
         var win=await New(prefs,profile,alt);
+        if(test=="update-ui"){
+            var replies=new UpdateReplies();
+            using var client=new HttpClient(replies);
+            var live=new Updates(ReleaseSource.Repository,ReleaseSource.PublicKey,Updates.Installed,client);
+            async Task Finished(){
+                for(int i=0;i<150&&win.checkingUpdates;i++)await Task.Delay(25);
+                if(win.checkingUpdates)throw new IOException("Update check timeout");
+                win.UpdateLayout();
+            }
+            bool Has(string id)=>Kids(win.Root).Any(k=>k.IsVisible&&AutomationProperties.GetAutomationId(k)==id);
+            async Task Restart(){
+                win.Close();replies.Reset();
+                win=await New(prefs,profile,alt,856,604,updates:live);
+            }
+            await Restart();
+            Assert(replies.Calls==0&&win.release==null,"default startup makes no request");
+            await Click(win,"AboutTab");await Click(win,"ShowUpdates");await Click(win,"OpenReleases");
+            Assert(win.requestedBrowser is {UseShellExecute:true,FileName:"https://github.com/eveing-stack/EVEING-CodexBackup/releases/latest",Arguments:""},"public release link uses the new name only");
+            await Click(win,"AutoUpdates");await Click(win,"DoneUpdates");await Restart();
+            Assert(replies.Calls==1&&win.checkingUpdates&&win.prefs.CheckOnLaunch,"opt-in persists and loads without waiting for network");
+            await Click(win,"SettingsTab");await Click(win,"ShowUpdates");
+            await win.CheckUpdates(true);
+            Assert(replies.Calls==1&&!Control<Button>(win,"CheckUpdates").IsEnabled,"one outstanding request shared with the panel");
+            replies.Reply("1.2.0");await Finished();
+            Assert(Control<TextBlock>(win,"UpdateState").Text=="当前已是最新稳定版"&&Control<Button>(win,"CheckUpdates").IsEnabled&&!Has("GetRelease"),"startup result refreshes the already open panel and re-enables check");
+            Assert(win.DialogScroll.ScrollableHeight<1,"compact current panel shows both the toggle and actions without outer scrolling");
+            await Snap(win,"current-compact");
+            replies.Reset();await Click(win,"CheckUpdates");
+            Assert(!Has("ReleaseNotes")&&!Has("GetRelease"),"new request clears stale release actions");
+            replies.Pending.SetException(new HttpRequestException());await Finished();
+            Assert(Control<TextBlock>(win,"UpdateState").Text.Contains("无法连接")&&!Has("GetRelease")&&win.release?.Version==null,"offline never claims current");
+            await Snap(win,"offline");
+            replies.Reset();await Click(win,"CheckUpdates");await Click(win,"DoneUpdates");
+            replies.Reply("1.3.0",false);await Finished();
+            Assert(!win.Veil.IsVisible&&!win.Foot.IsVisible,"late result does not reopen a dismissed sheet");
+            await Click(win,"ShowUpdates");
+            Assert(!Has("GetRelease")&&win.UpdateState.Contains("尚未齐全"),"incomplete release cannot trigger download");
+            await Click(win,"DoneUpdates");await Restart();
+            replies.Reply("1.3.0");await Finished();
+            Assert(win.Foot.IsVisible&&!win.Veil.IsVisible&&win.FootTitle.Text.Contains("1.3.0"),"complete update gives a non-modal notice");
+            await Restart();replies.Reply("1.3.0");await Finished();
+            Assert(!win.Foot.IsVisible&&win.History.Notified=="1.3.0","same version is not announced twice across restarts");
+            await Click(win,"SettingsTab");await Click(win,"ShowUpdates");
+            Assert(Has("GetRelease")&&Control<Button>(win,"GetRelease").IsEnabled,"newer complete release available on demand");
+            Assert(win.DialogScroll.ScrollableHeight<1,"compact upgrade panel shows both actions and startup preference");
+            await Snap(win,"optional-upgrade");await Click(win,"DoneUpdates");
+            await Restart();
+            var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var backup=new Vault(Path.Combine(mock,"backup-with-check"));
+            var jobTask=win.Run(async(p,ct)=>{
+                entered.SetResult();await resume.Task.WaitAsync(ct);
+                await new Backup(backup,win.sources).Create([],p,ct);
+            });
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));var title=win.FootTitle.Text;
+            replies.Reply("1.4.0");await Finished();
+            Assert(win.Busy&&!win.Veil.IsVisible&&win.FootTitle.Text==title&&win.FootAction.Content?.ToString()=="取消","background result leaves running backup progress and cancel action intact");
+            resume.SetResult();Assert(await jobTask&&(await backup.List(default)).Count==1,"isolated backup finishes with update check in flight");
+            await Restart();win.Notice("保留本机提示","本机结果");replies.Reply("1.4.0");await Finished();
+            Assert(win.FootTitle.Text=="保留本机提示","existing backup result takes priority over release notice");
+            await Restart();await Click(win,"AboutTab");await Click(win,"ShowUpdates");
+            await Click(win,"AutoUpdates");await Finished();
+            Assert(!Settings.Read(prefs).CheckOnLaunch&&win.release==null&&Control<Button>(win,"CheckUpdates").IsEnabled,"turning off launch checks cancels an active automatic check");
+            int calls=replies.Calls;await Restart();
+            Assert(replies.Calls==calls&&!win.checkingUpdates,"disabled preference honored on restart");
+            await Click(win,"AboutTab");await Click(win,"ShowUpdates");await Click(win,"AutoUpdates");
+            await Click(win,"CheckUpdates");
+            var response=new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            response.Headers.RetryAfter=new(TimeSpan.FromSeconds(60));replies.Pending.SetResult(response);await Finished();
+            Assert(win.UpdateState.Contains("后可重试")&&!Control<Button>(win,"CheckUpdates").IsEnabled,"rate limit presents local retry time and blocks early retry");
+            await Snap(win,"limited");
+            var before=File.ReadAllBytes(prefs);calls=replies.Calls;await Click(win,"DoneUpdates");await Restart();
+            await Click(win,"SettingsTab");await Click(win,"ShowUpdates");await win.CheckUpdates(true);
+            Assert(win.release?.State==ReleaseState.Limited&&replies.Calls==calls&&File.ReadAllBytes(prefs).SequenceEqual(before),"rate limit survives restart without requests or rewriting preferences");
+            await Click(win,"DoneUpdates");new UpdateHistory(null,DateTimeOffset.UtcNow.AddSeconds(3)).Save(prefs);await Restart();
+            await Click(win,"SettingsTab");await Click(win,"ShowUpdates");
+            for(int wait=0;wait<55&&!Control<Button>(win,"CheckUpdates").IsEnabled;wait++)await Task.Delay(100);
+            Assert(Control<Button>(win,"CheckUpdates").IsEnabled&&replies.Calls==calls,"retry button returns at reset without a background retry loop");
+            await Click(win,"DoneUpdates");await Restart();
+            Assert(replies.Calls==calls+1,"checks resume after cooldown");
+            var request=win.updateRequest!.Token;win.Close();
+            Assert(request.IsCancellationRequested,"closing application cancels pending update request");return;
+        }
         if(test=="themes"){
             Assert(win.prefs.Theme==0&&win.dark==UseDark(0),"theme follows Windows by default");
             await Click(win,"SettingsTab");await Click(win,"Theme1");
@@ -186,7 +290,7 @@ public partial class MainWindow
             File.AppendAllText(session,Row("你喜欢明亮简洁的设计。").Replace("\"user\"","\"assistant\""));
             await Click(win,"SettingsTab");await Click(win,"ShowUpdates");
             async Task CheckRepo(string id){
-                const string url="https://github.com/0399199-stack/EVEING-CodexBackup";
+                const string url="https://github.com/eveing-stack/EVEING-CodexBackup";
                 var link=Control<Button>(win,id);
                 Assert(link.ToolTip?.ToString()==url&&link.IsEnabled&&link.IsVisible,id+" visible official URL");
                 win.requestedBrowser=null;await Click(win,id);

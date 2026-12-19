@@ -49,11 +49,11 @@ public class Cases {
             var previousProof=await MemoryBook.Read(old,run,versions[0],ct);
             Assert(previousProof.Pages.Count==11,$"{prior} memory collection readable");
             var export=await new Restore(old).Export(versions[0],Take.Everything,run,ui,ct);
-            Assert(File.Exists(Path.Combine(export,Backup.ProfileDir,".codex","AGENTS.md")),$"{prior} restored by 1.2.0");
+            Assert(File.Exists(Path.Combine(export,Backup.ProfileDir,".codex","AGENTS.md")),$"{prior} restored by {Updates.Installed}");
             Assert(RestoreCheck.Check(export,old,versions[0],null,ct) is {Chats:1,ProjectCountKnown:false},$"{prior} restore recheck identifies unavailable older project counts");
             var src=new Sources(Path.Combine(root,"user"),Path.Combine(root,"user",".codex"));
             var next=await new Backup(old,src).Create([],ui,ct);
-            Assert((await old.List(ct)).Count==2&&next.Info.ChatTexts==1,$"1.2.0 continuation of {prior} keeps history");return;
+            Assert((await old.List(ct)).Count==2&&next.Info.ChatTexts==1,$"{Updates.Installed} continuation of {prior} keeps history");return;
         }
         string profile=Path.Combine(run,"新用户 中文 & [42]"),profile2=Path.Combine(run,"Alex Cooper");
         var source=Sources.Resolve(profile,null);

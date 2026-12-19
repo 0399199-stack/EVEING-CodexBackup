@@ -292,6 +292,7 @@ public partial class MainWindow : Window
             e.Cancel=true;LeaveDraft(()=>{allowExit=true;Dispatcher.BeginInvoke(new Action(Close));});return;
         }
         scheduleTimer?.Stop();if(hwnd!=null)hwnd.RemoveHook(DeviceMessage);
+        updateRequest?.Cancel();retryTimer?.Stop();
         folderScan?.Cancel();DisposePackage();DisposeShare();DropDownload();
     }
     void OnKey(object sender,KeyEventArgs e){

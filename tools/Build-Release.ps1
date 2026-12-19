@@ -19,6 +19,7 @@ $app=Join-Path $OutDir "Codex备份助手-$version"
 $program='Codex备份助手.exe'
 $guides=@('先读我.txt','使用说明.txt','English Guide.txt')
 $notices='第三方许可.txt'
+$expectedRepo='eveing-stack/EVEING-CodexBackup'
 $source=@(
     'Actions','App.xaml','ArchivePage','Automatic','Backup','BatchInstall','ChatPage','Chats','Database',
     'DraftPage','Help','LibraryPages','Localize','MainWindow.xaml','MemoryBook','MemoryPage','MovePage',
@@ -55,6 +56,9 @@ foreach($name in $source){
     if($file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)){throw "Link in source package $name"}
     if($file.Extension -notin '.ico','.png','.zip'){
         $content=[IO.File]::ReadAllText($file.FullName)
+        foreach($link in [regex]::Matches($content,'(?i)(?<![a-z0-9_-])[a-z0-9_-]+/EVEING-CodexBackup\b')){
+            if($link.Value -cne $expectedRepo){throw "Outdated project address in $name"}
+        }
         if($content -match '(?im)[a-z]:[\\/]+Users[\\/]+[^\s\\/"<>]+|-----BEGIN (?:RSA |EC |ENCRYPTED )?PRIVATE KEY-----|ghp_[a-z0-9]{32,}|sk-proj-[a-z0-9_-]{32,}'){throw "Review sensitive material in $name"}
     }
     $to=Join-Path $stage $name
@@ -69,7 +73,9 @@ $key=[Security.Cryptography.RSA]::Create()
 try{
     $key.ImportFromPem($pem)
     $der=$key.ExportSubjectPublicKeyInfo()
-    if($repo -cne '0399199-stack/EVEING-CodexBackup' -or $key.KeySize -ne 4096 -or
+    if($repo -cne $expectedRepo -or $key.KeySize -ne 4096 -or
+       $config -cnotmatch 'RepositoryId\s*=\s*1502391552;' -or
+       ([xml][IO.File]::ReadAllText("$stage\src\CodexVault.csproj")).Project.PropertyGroup[0].RepositoryUrl -cne "https://github.com/$repo" -or
        $pem.Replace("`r",'') -cne $key.ExportSubjectPublicKeyInfoPem().Replace("`r",'') -or
        $pin -cne [Convert]::ToBase64String($der) -or
        [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($der)) -cne '3F48EFD75B70C3D8BCA6A536954229E7992DF6E887451AC5925AB9EC5AF920DA'){

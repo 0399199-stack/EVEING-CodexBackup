@@ -32,6 +32,6 @@ pwsh -NoProfile -File tools/Test-Local.ps1
 - 可另行使用 dotnet run --project qa -c Release -- net 请求公开 GitHub 示例技能，检查下载且不安装。
 - 若要重建旧格式兼容测试，需另取对应历史版本的源码与隔离生成的测试库。当前源码不包含历史用户资料。
 
-src\ReleaseSource.cs 已绑定 0399199-stack/EVEING-CodexBackup 和发行公钥。构建脚本核对 release-public.pem 及预期指纹。
+src\ReleaseSource.cs 已绑定 eveing-stack/EVEING-CodexBackup、仓库 ID 1502391552 和发行公钥。构建时核对项目主页、仓库、ID、release-public.pem 及预期指纹。
 构建和测试均不会上传或发布。正式发行前请核对 RELEASING.md。签名私钥须在工程和发行包外保管。
 应用源码使用 MIT 许可。便携包已在第三方许可.txt 中保留应用许可。没有 Windows 代码签名。

@@ -17,7 +17,69 @@ static partial class RevisionTests
     sealed class Interrupt(CancellationTokenSource interrupt):IProgress<Step>{
         public void Report(Step step)=>interrupt.Cancel();
     }
+    static async Task OfficialChecks(){
+        var urls=new List<string>();
+        const string api="https://api.github.com/repositories/1502391552/releases/latest";
+        const string named="https://api.github.com/repos/eveing-stack/EVEING-CodexBackup";
+        const string home="https://github.com/eveing-stack/EVEING-CodexBackup";
+        string mode="normal";
+        using var client=new HttpClient(new Simulated(req=>{
+            var url=req.RequestUri!.AbsoluteUri;urls.Add(url);
+            if(req.Method!=HttpMethod.Get||req.Content!=null||req.Headers.Authorization!=null||req.Headers.Contains("Cookie"))throw new Exception("unexpected public request");
+            if(mode=="timeout")throw new TaskCanceledException();
+            if(mode=="no-access")return new(HttpStatusCode.Forbidden);
+            if(mode=="408")return new(HttpStatusCode.RequestTimeout);
+            if(mode=="redirect"){
+                var redirected=new HttpResponseMessage(HttpStatusCode.MovedPermanently);
+                redirected.Headers.Location=new("https://api.github.com/repositories/1/releases/latest");return redirected;
+            }
+            if(mode.StartsWith("limit")){
+                var limited=new HttpResponseMessage(mode=="limit429"?HttpStatusCode.TooManyRequests:HttpStatusCode.Forbidden);
+                var reset=DateTimeOffset.UtcNow.AddMinutes(3);
+                if(mode=="limit-delta")limited.Headers.RetryAfter=new(TimeSpan.FromMinutes(3));
+                else if(mode=="limit-date")limited.Headers.RetryAfter=new(reset);
+                else{
+                    limited.Headers.Add("X-RateLimit-Remaining","0");
+                    limited.Headers.Add("X-RateLimit-Reset",mode=="limit-bad"?"invalid":reset.ToUnixTimeSeconds().ToString());
+                }
+                return limited;
+            }
+            HttpResponseMessage Json(object value)=>new(HttpStatusCode.OK){Content=new StringContent(JsonSerializer.Serialize(value))};
+            if(url==named)return Json(new{id=mode=="reused"?1:1502391552,full_name=ReleaseSource.Repository});
+            if((mode is "fallback" or "reused" or "empty")&&url==api||mode=="empty"&&url==named+"/releases/latest")return new(HttpStatusCode.NotFound);
+            var tag="v1.3.0";string[] files=["release-manifest.json","release-manifest.sig","CodexBackup-1.3.0-win-x64.zip"];
+            if(mode=="duplicate")files=[..files,files[0]];
+            return Json(new{html_url=(mode=="other"?"https://github.com/other/repo":home)+"/releases/tag/"+tag,
+                tag_name=tag,draft=false,prerelease=false,published_at=DateTimeOffset.UtcNow,
+                assets=files.Select(n=>new{name=n,state=mode=="partial"?"open":"uploaded",browser_download_url=home+"/releases/download/"+tag+"/"+n})});
+        }));
+        var updater=new Updates(ReleaseSource.Repository,ReleaseSource.PublicKey,Updates.Installed,client);
+        var info=await updater.Check(default);
+        Check(urls.SequenceEqual([api])&&updater.Complete(info),"one check pinned to the original numeric repository and renamed assets");
+        foreach(string fault in new[]{"duplicate","partial"}){
+            mode=fault;Check(!updater.Complete(await updater.Check(default)),fault+" assets never allow an upgrade");
+        }
+        foreach(string fault in new[]{"other","redirect","reused","no-access"}){
+            urls.Clear();mode=fault;
+            Check((await updater.Check(default)).State==ReleaseState.Failed&&urls.All(u=>u==api||u==named),fault+" metadata fails closed");
+        }
+        urls.Clear();mode="fallback";
+        Check(updater.Complete(await updater.Check(default))&&urls.SequenceEqual([api,named,named+"/releases/latest"]),"named fallback only after confirming unchanged repository ID");
+        mode="empty";Check((await updater.Check(default)).State==ReleaseState.NoRelease,"confirmed repository without a public release");
+        foreach(string reason in new[]{"limit429","limit-delta","limit-date","limit-bad"}){
+            urls.Clear();mode=reason;var limited=await updater.Check(default);
+            double remaining=(limited.RetryAt-DateTimeOffset.UtcNow)?.TotalSeconds??0;
+            Check(limited.State==ReleaseState.Limited&&limited.Version==null&&urls.Count==1&&Math.Abs(remaining-(reason=="limit-bad"?60:180))<5,reason+" respects reset time without retry storms");
+        }
+        foreach(string fault in new[]{"timeout","408"}){
+            mode=fault;Check((await updater.Check(default)).State==ReleaseState.Timeout,fault+" classified as a timeout");
+        }
+        mode="normal";
+        using var cts=new CancellationTokenSource();cts.Cancel();
+        await Refuse(()=>updater.Check(cts.Token),"cancel check without a false status");
+    }
     static async Task UpdateTests(IProgress<Step> progress){
+        await OfficialChecks();
         const string repo="example-local/fixture", tag="v1.2.0";
         var dir=Lab("Update");var src=Sources.Resolve(Path.Combine(dir,"profile"),null);
         var vault=new Vault(Path.Combine(dir,"backup"));
@@ -25,13 +87,15 @@ static partial class RevisionTests
         var executable=File.ReadAllBytes(app);
         var digest=Convert.ToHexString(SHA256.HashData(executable));
         string built=FileVersionInfo.GetVersionInfo(app).ProductVersion!;
-        Check(built=="1.2.0","fixture executable has expected product version");
+        Check(built=="1.2.0"&&built==Updates.Installed.ToString(),"fixture executable has expected product version");
+        Check(ReleaseSource.RepositoryId==1502391552&&ReleaseSource.Website=="https://github.com/eveing-stack/EVEING-CodexBackup"&&
+            ReleaseSource.LatestPage==ReleaseSource.Website+"/releases/latest","renamed project, stable numeric ID and download page");
         string bilingual="## 说明\r\n- **备份** [指南](https://example.org/help)\r\n### English\r\n- **Backup** `guide`";
         Check(Updates.ReadableNotes(bilingual,false)=="说明\n•  备份 指南","clean Chinese release notes without raw Markdown links");
         Check(Updates.ReadableNotes(bilingual,true)=="•  Backup guide","English release notes selected");
         Check(Updates.ReadableNotes("A single language",false)=="A single language","preserve single-language notes");
         using var signer=RSA.Create(3072);string pin=Convert.ToBase64String(signer.ExportSubjectPublicKeyInfo());
-        string zipName=Updates.Asset(new(1,2,0));List<string> names=["release-manifest.json","release-manifest.sig",zipName];
+        string zipName=Updates.Asset(Updates.Installed);List<string> names=["release-manifest.json","release-manifest.sig",zipName];
         string mode="normal";
         byte[] zip=[],manifest=[],sig=[];
         void Assemble(string special=""){
@@ -43,7 +107,7 @@ static partial class RevisionTests
                 }
             }
             zip=memory.ToArray();
-            manifest=JsonSerializer.SerializeToUtf8Bytes(new SignedRelease(special=="source"?"else/else":repo,special=="version"?"2.1.0":"1.2.0",
+            manifest=JsonSerializer.SerializeToUtf8Bytes(new SignedRelease(special=="source"?"else/else":repo,special=="version"?"2.1.0":built,
                 zipName,zip.Length,Convert.ToHexString(SHA256.HashData(zip)),special=="hash"?new string('0',64):digest));
             sig=signer.SignData(manifest,HashAlgorithmName.SHA256,RSASignaturePadding.Pss);
         }
@@ -91,10 +155,10 @@ static partial class RevisionTests
             mode=state;Check((await Source().Check(default)).State==expected,"simulated "+state+" maps to "+expected);
         }
         mode="normal";
-        Check((await Source("1.2.0").Check(default)).State==ReleaseState.Current,"current version");
+        Check((await Source(built).Check(default)).State==ReleaseState.Current,"current version");
         var ahead=Source("1.10.0");
         var earlier=await ahead.Check(default);
-        Check(earlier.State==ReleaseState.Ahead&&earlier.Version==new Version(1,2,0),"distinguish a newer installed version from current stable");
+        Check(earlier.State==ReleaseState.Ahead&&earlier.Version==Updates.Installed,"distinguish a newer installed version from current stable");
         Check(!ahead.Complete(earlier),"no downgrade offered for older stable");
         int before=requests;
         await Refuse(()=>ahead.Download(earlier,progress,default),"refuse download for older stable");

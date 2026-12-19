@@ -2,7 +2,7 @@
 
 © 2026 EVEING · 0399199@gmail.com
 
-本项目的应用源码已选择 [MIT 许可证](LICENSE)，与[官方仓库](https://github.com/0399199-stack/EVEING-CodexBackup)使用的许可一致。再分发应用时保留该版权和许可声明。Windows 便携包中的 `第三方许可.txt` 一并附上了应用许可全文。
+本项目的应用源码已选择 [MIT 许可证](LICENSE)，与[官方仓库](https://github.com/eveing-stack/EVEING-CodexBackup)使用的许可一致。再分发应用时保留该版权和许可声明。Windows 便携包中的 `第三方许可.txt` 一并附上了应用许可全文。
 
 依赖及其再分发条件见 [第三方许可](第三方许可.txt)。应用许可不改变第三方组件的许可，也不授予用户的聊天、备份、记忆、工程或第三方技能的访问与使用权。
 

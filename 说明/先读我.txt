@@ -5,6 +5,10 @@ Codex 备份助手 1.2.0    |    Windows x64
 不需要安装。用平时打开 Codex 的 Windows 用户运行。按 F1 可重看教程。
 English is available under 设置 → 界面语言. See English Guide.txt.
 
+这份 1.2.0 已适配新仓库 eveing-stack/EVEING-CodexBackup。
+如果以前装过 1.2.0，请从新包解压到独立目录运行。旧程序不会识别同版本的替换。
+保留旧程序、备份库和钥匙。同一 Windows 用户可沿用原来的更新偏好。
+
 第一次备份
 
 1　点「预览本机资料」。如果找不到数据，请在「设置 → 本机数据来源」选择自己的 .codex 或自定义目录。
@@ -40,8 +44,9 @@ English is available under 设置 → 界面语言. See English Guide.txt.
 朋友可在「安装技能 → ZIP 压缩包」打开它，勾选所需技能，核对风险和差异后再安装。
 
 在「关于与版权」或「检查更新」点击蓝色仓库链接，可用默认浏览器打开官方主页。
-https://github.com/0399199-stack/EVEING-CodexBackup
+https://github.com/eveing-stack/EVEING-CodexBackup
 在「设置」或「关于与版权」点「查看更新 → 检查更新」可查询稳定版。
+点「查看发布页」可直接访问 https://github.com/eveing-stack/EVEING-CodexBackup/releases/latest
 最新公开版本以官方 Releases 为准。高于已发布的稳定版时保留当前版本，无需降级。
 应用源码采用 MIT 许可。此便携包未做 Windows 代码签名，请从可信来源获取并核对文件。
 启动检查、自动增量备份与备份后自动完整校验默认关闭。更多操作见「使用说明.txt」。

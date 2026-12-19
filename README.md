@@ -1,6 +1,8 @@
 # Codex 备份助手
 
-[English](README.en.md) · [下载最新稳定版](https://github.com/0399199-stack/EVEING-CodexBackup/releases/latest)
+[English](README.en.md) · [下载最新稳定版](https://github.com/eveing-stack/EVEING-CodexBackup/releases/latest)
+
+**已经在用 1.2.0？** 打开「关于与版权」。如果仓库地址尚未显示 `eveing-stack/EVEING-CodexBackup`，请[手动下载修订包](https://github.com/eveing-stack/EVEING-CodexBackup/releases/download/v1.2.0/CodexBackup-1.2.0-win-x64.zip)，完整解压到新文件夹后启动。本次保留版本号，旧版无法自动识别这次替换。用同一 Windows 用户打开即可沿用原设置。保留旧程序、备份库和单独保存的钥匙。
 
 Windows x64 便携工具，使用 .NET 10 WPF。界面支持简体中文与 English。软件由 EVEING 独立制作，与 OpenAI 无隶属关系。
 
@@ -29,7 +31,9 @@ Windows x64 便携工具，使用 .NET 10 WPF。界面支持简体中文与 Engl
 
 ## 更新与许可
 
-1.2.0 已接入 [官方 GitHub Releases](https://github.com/0399199-stack/EVEING-CodexBackup/releases)。以 Releases 页面所列版本为准。可在「设置」或「关于与版权」点「查看更新 → 检查更新」。点击关于页或更新窗口的蓝色地址，可在默认浏览器打开[仓库主页](https://github.com/0399199-stack/EVEING-CodexBackup)。已安装版本较高时显示差异，不提供降级。
+开启「启动时检查更新」后，程序会在后台检查。发现可下载的新版本时会提示一次，备份进度优先。检查超时或断网时可手动重试。遇到 GitHub 限流，等到提示的本地时间再试。更新窗口中的「查看发布页」可直接打开最新稳定版。
+
+1.2.0 已接入 [官方 GitHub Releases](https://github.com/eveing-stack/EVEING-CodexBackup/releases)。以 Releases 页面所列版本为准。可在「设置」或「关于与版权」点「查看更新 → 检查更新」。点击关于页或更新窗口的蓝色地址，可在默认浏览器打开[仓库主页](https://github.com/eveing-stack/EVEING-CodexBackup)。已安装版本较高时显示差异，不提供降级。
 
 程序内置[发行公钥](release-public.pem)。更新须通过签名清单、软件包和程序摘要校验，确认后才安装到新目录。便携程序没有 Windows 代码签名。正式更新清单由作者单独签发。检查更新及主动获取 GitHub 技能会访问网络。自动备份、登录启动、启动检查和备份后自动完整校验默认关闭。
 

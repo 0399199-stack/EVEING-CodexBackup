@@ -2,7 +2,7 @@
 
 © 2026 EVEING · 0399199@gmail.com
 
-[官方仓库](https://github.com/0399199-stack/EVEING-CodexBackup) 已公开 [v1.1.1](https://github.com/0399199-stack/EVEING-CodexBackup/releases/tag/v1.1.1)，应用源码沿用 [MIT](LICENSE)。自 1.2.0 起可在软件内检查该渠道。[稳定版下载](https://github.com/0399199-stack/EVEING-CodexBackup/releases/latest)以正式发行记录为准。以下步骤适用于作者核准的正式版本。构建和清单签发脚本只处理本地文件。
+[官方仓库](https://github.com/eveing-stack/EVEING-CodexBackup) 沿用 [MIT](LICENSE) 许可。[稳定版下载](https://github.com/eveing-stack/EVEING-CodexBackup/releases/latest)以 GitHub 正式发行记录为准。构建和清单签发脚本只处理本地文件。
 
 ## 1. 确认公开范围
 
@@ -14,7 +14,10 @@
 
 ## 2. 固定版本与信任根
 
-- `src/ReleaseSource.cs` 固定 `0399199-stack/EVEING-CodexBackup` 和 [RSA 4096 发行公钥](release-public.pem)。SubjectPublicKeyInfo 的 DER 编码 SHA-256 为 `3F48EFD75B70C3D8BCA6A536954229E7992DF6E887451AC5925AB9EC5AF920DA`。构建脚本独立检查绑定，私钥仅在受保护的签名环境中使用，永不导出到工程、发布目录、仓库或日志。
+- 仓库 ID 为 `1502391552`。默认使用 `https://api.github.com/repositories/1502391552/releases/latest`。若返回 404，先从名称接口确认 ID 和完整仓库名再使用名称查询。页面和附件地址必须与内置的仓库地址一致。出现意外跳转或来源变更时停止升级。
+- 本次 1.2.0 以同版本重新发布。下载包、源码、清单、签名和摘要均须重新核对。旧程序无法通过版本比较获得本次替换，双语公告必须说明手动下载步骤。后续常规升级应使用更高版本号。
+
+- `src/ReleaseSource.cs` 固定 `eveing-stack/EVEING-CodexBackup` 和 [RSA 4096 发行公钥](release-public.pem)。SubjectPublicKeyInfo 的 DER 编码 SHA-256 为 `3F48EFD75B70C3D8BCA6A536954229E7992DF6E887451AC5925AB9EC5AF920DA`。构建脚本独立检查绑定，私钥仅在受保护的签名环境中使用，永不导出到工程、发布目录、仓库或日志。
 - 不随更新请求获取或替换应用信任的公钥。首次从不含更新功能的旧版升级时，手动核验并安装可信便携包。更换公钥需使用原渠道预先签发过渡版本。密钥泄露时停止渠道并通知用户通过可靠途径重新安装。
 - 更新主项目版本、关于页、测试版本样例和中英文说明，更新 CHANGELOG，确认代码签名和仓库状态的描述准确。版本格式为 `X.Y.Z`。在独立目录按 [构建说明](构建说明.txt) 运行回归测试及打包。程序采用 [.NET 自包含单文件发布](https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/overview)。
 

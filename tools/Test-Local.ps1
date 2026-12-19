@@ -25,7 +25,7 @@ try{
     if(-not $SkipUI){
         dotnet build src -c Release -r win-x64 --self-contained true -p:VerifyUI=true -o "$dir\ui" -v:q
         if($LASTEXITCODE -ne 0){throw 'UI test build failed.'}
-        foreach($case in 'base','regression','reading','skills','move','themes'){
+        foreach($case in 'base','regression','reading','skills','move','themes','update-ui'){
             $folder=Join-Path $dir $case
             $argList=[string][char]34+$folder+[char]34
             if($case -ne 'base'){$argList+=' '+$case}

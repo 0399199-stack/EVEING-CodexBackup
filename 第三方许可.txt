@@ -2,7 +2,7 @@ Codex 备份助手 1.2.0 · 第三方组件及许可
 程序与界面 © 2026 EVEING  ·  0399199@gmail.com
 
 应用源码 / Application source code
-https://github.com/0399199-stack/EVEING-CodexBackup
+https://github.com/eveing-stack/EVEING-CodexBackup
 
 MIT License
 
